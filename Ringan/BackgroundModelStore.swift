@@ -7,11 +7,11 @@ import Foundation
 // MARK: - Where the model lives
 
 /// The model is not part of the app. It is installed under
-/// `~/Library/Application Support/MagickUI/Models/withoutbg/`.
+/// `~/Library/Application Support/Ringan/Models/withoutbg/`.
 nonisolated enum BackgroundModelFiles {
     static var root: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("MagickUI", isDirectory: true)
+            .appendingPathComponent("Ringan", isDirectory: true)
             .appendingPathComponent("Models", isDirectory: true)
             .appendingPathComponent("withoutbg", isDirectory: true)
     }
@@ -39,7 +39,7 @@ nonisolated enum BackgroundModelFiles {
     /// about 1 GB), and builds them again whenever they are missing, so clearing it is always safe.
     static var coreMLCacheURL: URL {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        let identifier = Bundle.main.bundleIdentifier ?? "MagickUI"
+        let identifier = Bundle.main.bundleIdentifier ?? "Ringan"
         return caches
             .appendingPathComponent(identifier, isDirectory: true)
             .appendingPathComponent("com.apple.e5rt.e5bundlecache", isDirectory: true)
@@ -62,11 +62,11 @@ nonisolated struct ModelManifest: Codable, Equatable {
     static let builtIn = ModelManifest(
         id: "withoutbg",
         version: "1",
-        url: URL(string: "https://github.com/aviedb/MagickUI/releases/download/models-v1/wbgnet-v1.0-coreml.zip")!,
+        url: URL(string: "https://github.com/aviedb/Ringan.app/releases/download/models-v1/wbgnet-v1.0-coreml.zip")!,
         sha256: "cec87249ab9eddc37147afc974c9cf005a1da7871cf6861ab6705e3ffe836370",
         sizeBytes: 353_134_784)
 
-    static let remoteURL = URL(string: "https://raw.githubusercontent.com/aviedb/MagickUI/main/models/manifest.json")!
+    static let remoteURL = URL(string: "https://raw.githubusercontent.com/aviedb/Ringan.app/main/models/manifest.json")!
 
     var isUsable: Bool {
         id == "withoutbg"
@@ -258,7 +258,7 @@ final class BackgroundModelStore: ObservableObject {
     private func performInstall() async {
         let fm = FileManager.default
         let work = fm.temporaryDirectory
-            .appendingPathComponent("MagickTools-model-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("Ringan-model-\(UUID().uuidString)", isDirectory: true)
         let incoming = BackgroundModelFiles.incomingModelURL
         defer {
             try? fm.removeItem(at: work)

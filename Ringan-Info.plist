@@ -8,7 +8,7 @@
 	<true/>
 
 	<!-- Open With, and dropping files or folders on the Dock icon.
-	     "Alternate" keeps MagickUI from becoming the default app for any image type. -->
+	     "Alternate" keeps Ringan from becoming the default app for any image type. -->
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -87,7 +87,7 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>Open in MagickUI</string>
+				<string>Open in Ringan</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>openService</string>
@@ -104,7 +104,7 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>Compress with MagickUI…</string>
+				<string>Compress with Ringan…</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>compressService</string>
@@ -120,7 +120,7 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>Convert with MagickUI…</string>
+				<string>Convert with Ringan…</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>convertService</string>
@@ -136,7 +136,7 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>Crop with MagickUI…</string>
+				<string>Crop with Ringan…</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>cropService</string>
@@ -152,7 +152,7 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>Resize with MagickUI…</string>
+				<string>Resize with Ringan…</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>resizeService</string>
@@ -168,7 +168,7 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>Quick compress (MagickUI)</string>
+				<string>Quick compress (Ringan)</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>quickCompressService</string>
@@ -184,7 +184,7 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>Remove metadata (MagickUI)</string>
+				<string>Remove metadata (Ringan)</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>quickCleanService</string>

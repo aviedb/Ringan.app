@@ -111,7 +111,7 @@ struct BackgroundModelCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Label("One-time download needed", systemImage: "arrow.down.circle")
                 .font(.headline)
-            Text("MagickUI stays small and fast until you need this tool. Download the model once (\(formatBytes(ModelManifest.builtIn.sizeBytes))) and it installs itself. After that, Remove background works offline.")
+            Text("Ringan stays small and fast until you need this tool. Download the model once (\(formatBytes(ModelManifest.builtIn.sizeBytes))) and it installs itself. After that, Remove background works offline.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -181,7 +181,7 @@ struct BackgroundModelCard: View {
             if step.phase == .checking || step.phase == .downloading {
                 Button("Cancel") { model.cancelInstall() }
             }
-            Text("Keep MagickUI open until this finishes.")
+            Text("Keep Ringan open until this finishes.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -252,7 +252,7 @@ struct BackgroundModelSettingsTab: View {
             } header: {
                 Text("Remove background")
             } footer: {
-                Text("This tool is an optional download (\(formatBytes(ModelManifest.builtIn.sizeBytes))), so MagickUI stays small until you need it. It is the only thing MagickUI ever downloads. After that, background removal works offline. It is stored in ~/Library/Application Support/MagickUI/Models. Using it also builds up a cache, because macOS keeps prepared copies of the model. Clearing the cache is safe: the model stays installed, and the next background removal is just slower while your Mac prepares the model again.")
+                Text("This tool is an optional download (\(formatBytes(ModelManifest.builtIn.sizeBytes))), so Ringan stays small until you need it. It is the only thing Ringan ever downloads. After that, background removal works offline. It is stored in ~/Library/Application Support/Ringan/Models. Using it also builds up a cache, because macOS keeps prepared copies of the model. Clearing the cache is safe: the model stays installed, and the next background removal is just slower while your Mac prepares the model again.")
             }
 
             Section {

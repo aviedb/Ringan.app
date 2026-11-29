@@ -159,7 +159,7 @@ final class VideoWatchManager: ObservableObject {
         let action = rule.task.action
         let job = VideoJob(url: url, byteSize: fileSize(url), info: info)
         let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MagickTools-videowatch", isDirectory: true)
+            .appendingPathComponent("Ringan-videowatch", isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
 
         do {

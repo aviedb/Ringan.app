@@ -64,10 +64,10 @@ final class Workspace: ObservableObject {
 
     /// Every run writes its results under here, in its own folder.
     private static let stagingRoot = FileManager.default.temporaryDirectory
-        .appendingPathComponent("MagickTools-results", isDirectory: true)
+        .appendingPathComponent("Ringan-results", isDirectory: true)
     /// Pictures pasted from the clipboard (screenshots, "Copy image") have no file yet, so they are written here.
     private static let pastedRoot = FileManager.default.temporaryDirectory
-        .appendingPathComponent("MagickTools-pasted", isDirectory: true)
+        .appendingPathComponent("Ringan-pasted", isDirectory: true)
     private var stagingRun: URL?
     /// The run folder the clipboard was last filled from, and the clipboard's change count right after that.
     /// While the count is unchanged, the clipboard still points at files in that folder.
@@ -81,7 +81,7 @@ final class Workspace: ObservableObject {
     // MARK: - Temporary files
 
     /// Everything this app puts in the system temporary folder starts with this.
-    private static let temporaryPrefix = "MagickTools-"
+    private static let temporaryPrefix = "Ringan-"
 
     /// Removes all of the app's temporary files: unsaved results, pasted pictures, and work folders that a
     /// crash left behind. Runs at launch, and at quit (where `keptRun` protects files the clipboard points at).
@@ -285,7 +285,7 @@ final class Workspace: ObservableObject {
 
     // MARK: - Adding / removing files
 
-    /// MagickUI works with ONE kind of file at a time, because images and videos use different tools.
+    /// Ringan works with ONE kind of file at a time, because images and videos use different tools.
     /// Files of the kind already in the list are added. If a different kind (or both) arrives, we ask.
     func add(_ urls: [URL]) {
         guard !isRunning else { return }
@@ -589,7 +589,7 @@ final class Workspace: ObservableObject {
     /// Fallback when ImageIO can't decode a file: let magick render a PNG preview.
     private func magickPreview(url: URL, runner: MagickRunner) async -> CGImage? {
         let temp = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MagickTools-preview-\(UUID().uuidString).png")
+            .appendingPathComponent("Ringan-preview-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: temp) }
         do {
             try await InputResolver.withPaths([url]) { paths in

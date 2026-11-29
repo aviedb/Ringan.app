@@ -38,7 +38,7 @@ nonisolated struct VideoProcessor {
                  reserved: inout Set<String>,
                  progress: @escaping @Sendable (Double) -> Void) async throws -> ItemStatus {
         let workDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MagickTools-video", isDirectory: true)
+            .appendingPathComponent("Ringan-video", isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: workDir) }

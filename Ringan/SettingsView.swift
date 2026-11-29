@@ -392,9 +392,9 @@ private struct GeneralTab: View {
 
     private var dockCaption: String {
         switch settings.dockMode {
-        case .whileOpen: return "MagickUI lives in the menu bar and shows a Dock icon only while one of its windows is open."
+        case .whileOpen: return "Ringan lives in the menu bar and shows a Dock icon only while one of its windows is open."
         case .always: return "The Dock icon is always visible."
-        case .never: return "No Dock icon at all. Use the menu bar icon to open MagickUI. (If the menu bar icon is hidden too, the Dock icon appears while a window is open.)"
+        case .never: return "No Dock icon at all. Use the menu bar icon to open Ringan. (If the menu bar icon is hidden too, the Dock icon appears while a window is open.)"
         }
     }
 
@@ -412,7 +412,7 @@ private struct GeneralTab: View {
             }
 
             Section {
-                Toggle("Launch MagickUI at login", isOn: loginBinding)
+                Toggle("Launch Ringan at login", isOn: loginBinding)
                 if let loginMessage {
                     Text(loginMessage).font(.caption).foregroundStyle(.orange)
                 }
@@ -420,7 +420,7 @@ private struct GeneralTab: View {
             } header: {
                 Text("Startup")
             } footer: {
-                Text("Turning on “Launch at login” also turns off the main window at startup, so MagickUI starts quietly in the background.")
+                Text("Turning on “Launch at login” also turns off the main window at startup, so Ringan starts quietly in the background.")
             }
 
             Section {
@@ -441,7 +441,7 @@ private struct GeneralTab: View {
             } header: {
                 Text("Finder: Quick compress")
             } footer: {
-                Text("Used by Services ▸ “Quick compress (MagickUI)” in Finder's right-click menu. It runs Smart optimize and saves the result next to the original.")
+                Text("Used by Services ▸ “Quick compress (Ringan)” in Finder's right-click menu. It runs Smart optimize and saves the result next to the original.")
             }
 
             Section {
@@ -498,7 +498,7 @@ private struct GeneralTab: View {
                 let status = SMAppService.mainApp.status
                 launchAtLogin = status == .enabled
                 if status == .requiresApproval {
-                    loginMessage = "Approve MagickUI in System Settings ▸ General ▸ Login Items."
+                    loginMessage = "Approve Ringan in System Settings ▸ General ▸ Login Items."
                 }
             })
     }

@@ -129,7 +129,7 @@ final class WatchManager: ObservableObject {
         let job = ImageJob(url: url, byteSize: fileSize(url))
 
         let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MagickTools-watch", isDirectory: true)
+            .appendingPathComponent("Ringan-watch", isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
 
         do {

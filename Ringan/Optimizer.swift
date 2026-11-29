@@ -99,7 +99,7 @@ nonisolated extension ImageProcessor {
         let factor = settings.factor
 
         let workDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MagickTools-optimize", isDirectory: true)
+            .appendingPathComponent("Ringan-optimize", isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: workDir) }
