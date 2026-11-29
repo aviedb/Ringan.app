@@ -134,7 +134,7 @@ nonisolated enum InputResolver {
             let path = url.path
             if path.unicodeScalars.contains(where: { special.contains($0) }) {
                 let directory = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("MagickTools-inputs", isDirectory: true)
+                    .appendingPathComponent("Ringan-inputs", isDirectory: true)
                     .appendingPathComponent(UUID().uuidString, isDirectory: true)
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                 created.append(directory)

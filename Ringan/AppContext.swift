@@ -211,10 +211,10 @@ final class AppContext {
                 .environmentObject(appState)
                 .environmentObject(workspace)
                 .environmentObject(backgroundModel)
-            mainWindow = makeWindow(title: "MagickUI",
+            mainWindow = makeWindow(title: "Ringan",
                                     size: NSSize(width: 1100, height: 720),
                                     minSize: NSSize(width: 440, height: 360),
-                                    autosaveName: "MagickUIMainWindow",
+                                    autosaveName: "RinganMainWindow",
                                     content: root)
             // Closing the window (⌘W or the red button) forgets every image and video, so the next time starts clean.
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification,
@@ -239,10 +239,10 @@ final class AppContext {
                 .environmentObject(videoRuleStore)
                 .environmentObject(videoWatcher)
                 .environmentObject(backgroundModel)
-            settingsWindow = makeWindow(title: "MagickUI Settings",
+            settingsWindow = makeWindow(title: "Ringan Settings",
                                         size: NSSize(width: 780, height: 540),
                                         minSize: NSSize(width: 620, height: 440),
-                                        autosaveName: "MagickUISettingsWindow",
+                                        autosaveName: "RinganSettingsWindow",
                                         content: root)
         }
         if let window = settingsWindow { present(window) }
@@ -333,7 +333,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Finder: right-click ▸ Open With ▸ MagickUI, or dropping files on the Dock icon.
+    /// Finder: right-click ▸ Open With ▸ Ringan, or dropping files on the Dock icon.
     func application(_ application: NSApplication, open urls: [URL]) {
         let context = AppContext.shared
         context.workspace.add(urls)
@@ -359,7 +359,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 // MARK: - Finder right-click: Services
 
-/// Receives the entries declared under NSServices in MagickUI-Info.plist.
+/// Receives the entries declared under NSServices in Ringan-Info.plist.
 /// Each method name here matches an NSMessage value there.
 @MainActor
 final class ServicesProvider: NSObject {

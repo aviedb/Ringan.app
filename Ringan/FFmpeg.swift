@@ -216,7 +216,7 @@ nonisolated enum FrameGrabber {
     /// One frame at `time` seconds, scaled to at most `maxWidth` pixels wide. Works for any format ffmpeg reads.
     static func frame(url: URL, at time: Double, maxWidth: Int, ffmpeg: URL) async -> CGImage? {
         let temp = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MagickTools-frame-\(UUID().uuidString).jpg")
+            .appendingPathComponent("Ringan-frame-\(UUID().uuidString).jpg")
         defer { try? FileManager.default.removeItem(at: temp) }
 
         let arguments = [

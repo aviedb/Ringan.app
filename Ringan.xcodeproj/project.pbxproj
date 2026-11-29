@@ -13,17 +13,17 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		000000000000000000000120 /* MagickUI.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MagickUI.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		B28E37C43094A579009254F8 /* MagickUI-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "MagickUI-Info.plist"; sourceTree = "<group>"; };
+		000000000000000000000120 /* Ringan.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Ringan.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B28E37C43094A579009254F8 /* Ringan-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Ringan-Info.plist"; sourceTree = "<group>"; };
 		B2CAFFC3308E4496009214B8 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		B2CAFFDB308E4888009214B8 /* .gitignore */ = {isa = PBXFileReference; lastKnownFileType = text; path = .gitignore; sourceTree = "<group>"; };
 		B2CAFFE1308E4DAA009214B8 /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		000000000000000000000010 /* MagickUI */ = {
+		000000000000000000000010 /* Ringan */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			path = MagickUI;
+			path = Ringan;
 			sourceTree = "<group>";
 		};
 		B2CAFFD6308E4777009214B8 /* docs */ = {
@@ -49,8 +49,8 @@
 				B2CAFFDB308E4888009214B8 /* .gitignore */,
 				B2CAFFD6308E4777009214B8 /* docs */,
 				B2CAFFC3308E4496009214B8 /* README.md */,
-				000000000000000000000010 /* MagickUI */,
-				B28E37C43094A579009254F8 /* MagickUI-Info.plist */,
+				000000000000000000000010 /* Ringan */,
+				B28E37C43094A579009254F8 /* Ringan-Info.plist */,
 				000000000000000000000020 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -58,7 +58,7 @@
 		000000000000000000000020 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				000000000000000000000120 /* MagickUI.app */,
+				000000000000000000000120 /* Ringan.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -66,9 +66,9 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		000000000000000100000000 /* MagickUI */ = {
+		000000000000000100000000 /* Ringan */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 000000000000000110000000 /* Build configuration list for PBXNativeTarget "MagickUI" */;
+			buildConfigurationList = 000000000000000110000000 /* Build configuration list for PBXNativeTarget "Ringan" */;
 			buildPhases = (
 				000000000000000120000000 /* Sources */,
 				000000000000000130000000 /* Frameworks */,
@@ -77,12 +77,12 @@
 			buildRules = (
 			);
 			fileSystemSynchronizedGroups = (
-				000000000000000000000010 /* MagickUI */,
+				000000000000000000000010 /* Ringan */,
 				B2CAFFD6308E4777009214B8 /* docs */,
 			);
-			name = MagickUI;
-			productName = MyApp;
-			productReference = 000000000000000000000120 /* MagickUI.app */;
+			name = Ringan;
+			productName = Ringan;
+			productReference = 000000000000000000000120 /* Ringan.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -101,7 +101,7 @@
 					};
 				};
 			};
-			buildConfigurationList = 000000000000000010000000 /* Build configuration list for PBXProject "MagickUI" */;
+			buildConfigurationList = 000000000000000010000000 /* Build configuration list for PBXProject "Ringan" */;
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -115,7 +115,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				000000000000000100000000 /* MagickUI */,
+				000000000000000100000000 /* Ringan */,
 			);
 		};
 /* End PBXProject section */
@@ -140,7 +140,7 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
-		000000000000000011000000 /* Debug configuration for PBXProject "MagickUI" */ = {
+		000000000000000011000000 /* Debug configuration for PBXProject "Ringan" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -196,7 +196,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
-				MACOSX_DEPLOYMENT_TARGET = 27.0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -210,7 +210,7 @@
 			};
 			name = Debug;
 		};
-		000000000000000012000000 /* Release configuration for PBXProject "MagickUI" */ = {
+		000000000000000012000000 /* Release configuration for PBXProject "Ringan" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -260,7 +260,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
-				MACOSX_DEPLOYMENT_TARGET = 27.0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PROJECT_UNIQUE_VALUE = MDFUN8GB;
@@ -272,7 +272,7 @@
 			};
 			name = Release;
 		};
-		000000000000000111000000 /* Debug configuration for PBXNativeTarget "MagickUI" */ = {
+		000000000000000111000000 /* Debug configuration for PBXNativeTarget "Ringan" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -283,8 +283,8 @@
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = "MagickUI-Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = MagickUI;
+				INFOPLIST_FILE = "Ringan-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Ringan;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -298,8 +298,8 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "devplaceholder.$(PROJECT_UNIQUE_VALUE:identifier).$(PRODUCT_NAME:rfc1034identifier)";
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "love.avied-tias.ringan";
+				PRODUCT_NAME = Ringan;
 				REGISTER_APP_GROUPS = YES;
 				SDKROOT = auto;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -314,7 +314,7 @@
 			};
 			name = Debug;
 		};
-		000000000000000112000000 /* Release configuration for PBXNativeTarget "MagickUI" */ = {
+		000000000000000112000000 /* Release configuration for PBXNativeTarget "Ringan" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -325,8 +325,8 @@
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = "MagickUI-Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = MagickUI;
+				INFOPLIST_FILE = "Ringan-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Ringan;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -340,8 +340,8 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "devplaceholder.$(PROJECT_UNIQUE_VALUE:identifier).$(PRODUCT_NAME:rfc1034identifier)";
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "love.avied-tias.ringan";
+				PRODUCT_NAME = Ringan;
 				REGISTER_APP_GROUPS = YES;
 				SDKROOT = auto;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -358,19 +358,19 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		000000000000000010000000 /* Build configuration list for PBXProject "MagickUI" */ = {
+		000000000000000010000000 /* Build configuration list for PBXProject "Ringan" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				000000000000000011000000 /* Debug configuration for PBXProject "MagickUI" */,
-				000000000000000012000000 /* Release configuration for PBXProject "MagickUI" */,
+				000000000000000011000000 /* Debug configuration for PBXProject "Ringan" */,
+				000000000000000012000000 /* Release configuration for PBXProject "Ringan" */,
 			);
 			defaultConfigurationName = Release;
 		};
-		000000000000000110000000 /* Build configuration list for PBXNativeTarget "MagickUI" */ = {
+		000000000000000110000000 /* Build configuration list for PBXNativeTarget "Ringan" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				000000000000000111000000 /* Debug configuration for PBXNativeTarget "MagickUI" */,
-				000000000000000112000000 /* Release configuration for PBXNativeTarget "MagickUI" */,
+				000000000000000111000000 /* Debug configuration for PBXNativeTarget "Ringan" */,
+				000000000000000112000000 /* Release configuration for PBXNativeTarget "Ringan" */,
 			);
 			defaultConfigurationName = Release;
 		};

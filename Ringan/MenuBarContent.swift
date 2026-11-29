@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// What you see when you click the MagickUI icon in the menu bar.
+/// What you see when you click the Ringan icon in the menu bar.
 struct MenuBarContent: View {
     @EnvironmentObject private var watcher: WatchManager
     @EnvironmentObject private var videoWatcher: VideoWatchManager
@@ -45,13 +45,13 @@ struct MenuBarContent: View {
 
         Divider()
 
-        Button("Open MagickUI") { AppContext.shared.showMainWindow() }
+        Button("Open Ringan") { AppContext.shared.showMainWindow() }
         Button("Settings…") { AppContext.shared.showSettings() }
             .keyboardShortcut(",")
 
         Divider()
 
-        Button("Quit MagickUI") { NSApp.terminate(nil) }
+        Button("Quit Ringan") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }
 }

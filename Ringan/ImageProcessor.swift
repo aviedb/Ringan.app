@@ -204,7 +204,7 @@ nonisolated struct ImageProcessor {
         }
 
         let workDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MagickTools-work", isDirectory: true)
+            .appendingPathComponent("Ringan-work", isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: workDir) }
@@ -232,7 +232,7 @@ nonisolated struct ImageProcessor {
 /// A hidden extended attribute on files the app has written, so the folder watcher never
 /// processes its own output (or the same file twice).
 nonisolated enum ProcessedMarker {
-    static let attributeName = "com.magickui.processed"
+    static let attributeName = "love.avied-tias.ringan.processed"
 
     static func isMarked(_ url: URL) -> Bool {
         url.withUnsafeFileSystemRepresentation { path in
