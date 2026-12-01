@@ -98,16 +98,14 @@ final class FloatingPreview: ObservableObject {
 
         switch outcome {
         case .saved(let inBytes, let outBytes, let detail, let reveal):
-            let saved = inBytes - outBytes
-            let title: String
-            if saved > 0 {
-                let percent = inBytes > 0 ? Int((Double(saved) / Double(inBytes) * 100).rounded()) : 0
-                title = "Saved \(formatBytes(saved)) (−\(percent)%)"
-            } else {
-                title = "Done"
+            // First line: "2,4 MB → 780 KB (−68%)". The file name comes next, then the note (if there is one).
+            var title = "\(formatBytes(inBytes)) → \(formatBytes(outBytes))"
+            if inBytes > 0, inBytes != outBytes {
+                let percent = Int((Double(abs(inBytes - outBytes)) / Double(inBytes) * 100).rounded())
+                let sign = outBytes < inBytes ? "−" : "+"
+                if percent > 0 { title += " (\(sign)\(percent)%)" }
             }
-            let sizes = "\(formatBytes(inBytes)) → \(formatBytes(outBytes))"
-            items[index].state = .saved(title: title, detail: detail.isEmpty ? sizes : "\(sizes) · \(detail)")
+            items[index].state = .saved(title: title, detail: detail.isEmpty ? nil : detail)
             items[index].reveal = reveal
             seconds = 6
 

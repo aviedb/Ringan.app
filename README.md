@@ -51,7 +51,7 @@ These appear when you drop a video. Videos are processed by `ffmpeg`, with a liv
 |---|---|
 | **Watched folders** | Optimizes new images and videos automatically in folders you choose, with separate lists for each. [Details below](#watched-folders) |
 | **Menu bar app** | Runs with no Dock icon. Pause watching or open Settings from the menu bar |
-| **Floating preview** | A small card in the corner shows **Optimizing…**, then the result (for example **Saved 1.4 MB (−68%)**). It never steals focus, and clicking it reveals the file |
+| **Floating preview** | A small card in the corner shows **Optimizing…**, then the result (for example **2.4 MB → 780 KB (−68%)**), with the file name and a short note under it. It never steals focus, and clicking it reveals the file |
 | **Finder integration** | **Open With ▸ Ringan**, Dock drops, and **Services** actions, including one-click quick compress and remove metadata |
 | **Resizable window** | Shrinks small enough to tile into any corner of the screen |
 

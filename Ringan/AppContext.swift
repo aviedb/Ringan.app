@@ -198,6 +198,8 @@ final class AppContext {
     private func present(_ window: NSWindow) {
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
+        // Show the window even if macOS refuses to make this app the active one (for example right after Xcode starts it).
+        window.orderFrontRegardless()
         updateActivationPolicy()
         Task { @MainActor in
             self.bringToFront()
