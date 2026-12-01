@@ -8,11 +8,11 @@ struct RootView: View {
     @State private var isTargeted = false
     @State private var showImporter = false
 
-    /// Images, videos and folders. Some video containers (MKV, WebM…) have no system type, so they're added by extension.
+    /// Images, videos, PDFs and folders. Some video containers (MKV, WebM…) have no system type, so they're added by extension.
     private var importerTypes: [UTType] {
         let extras = ["mkv", "webm", "avi", "wmv", "flv", "mpg", "mpeg", "mts", "m2ts", "ogv", "3gp"]
             .compactMap { UTType(filenameExtension: $0) }
-        return [.image, .movie, .audiovisualContent, .folder] + extras
+        return [.image, .movie, .pdf, .audiovisualContent, .folder] + extras
     }
 
     var body: some View {
@@ -64,7 +64,7 @@ struct RootView: View {
         }
         .buttonStyle(AppButtonStyle(.bordered))
         .confirmationDialog(
-            "Images and videos can't be edited together",
+            "Images, videos and PDFs can't be edited together",
             isPresented: Binding(get: { workspace.pendingDrop != nil },
                                  set: { if !$0 { workspace.pendingDrop = nil } }),
             titleVisibility: .visible,
@@ -80,6 +80,11 @@ struct RootView: View {
                     workspace.resolveDrop(pending, choose: .video)
                 }
             }
+            if !pending.pdfs.isEmpty {
+                Button(choiceTitle(for: .pdf, count: pending.pdfs.count)) {
+                    workspace.resolveDrop(pending, choose: .pdf)
+                }
+            }
             Button("Cancel", role: .cancel) { workspace.pendingDrop = nil }
         } message: { _ in
             Text("They use different tools, so pick which kind of file to work with.")
@@ -88,7 +93,12 @@ struct RootView: View {
 
     /// "Add 2 videos", or "Switch to 2 videos (replaces the current files)".
     private func choiceTitle(for kind: MediaKind, count: Int) -> String {
-        let noun = kind == .image ? (count == 1 ? "image" : "images") : (count == 1 ? "video" : "videos")
+        let noun: String
+        switch kind {
+        case .image: noun = count == 1 ? "image" : "images"
+        case .video: noun = count == 1 ? "video" : "videos"
+        case .pdf: noun = count == 1 ? "PDF" : "PDFs"
+        }
         guard let current = workspace.items.first?.kind else { return "Work with \(count) \(noun)" }
         return current == kind
             ? "Add \(count) \(noun)"
@@ -108,10 +118,10 @@ private struct DropZoneView: View {
             Image(systemName: "photo.on.rectangle.angled")
                 .font(.system(size: 64))
                 .foregroundStyle(isTargeted ? Color.accentColor : Color.secondary)
-            Text("Drop images or videos here")
+            Text("Drop images, videos or PDFs here")
                 .font(.largeTitle.weight(.semibold))
                 .multilineTextAlignment(.center)
-            Text("Images: JPG, PNG, HEIC, WebP, TIFF, BMP. Videos: MP4, MOV, MKV, WebM, AVI and more. You can also drop a folder, or paste with ⌘V.")
+            Text("Images: JPG, PNG, HEIC, WebP, TIFF, BMP. Videos: MP4, MOV, MKV, WebM, AVI and more. PDFs: PDF. You can also drop a folder, or paste with ⌘V.")
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -293,6 +303,8 @@ private struct ImageRow: View {
                 Rectangle().fill(Color.secondary.opacity(0.2))
                 if item.kind == .video {
                     Image(systemName: "film").foregroundStyle(.secondary)
+                } else if item.kind == .pdf {
+                    Image(systemName: "doc.pdf").foregroundStyle(.secondary)
                 }
             }
         }

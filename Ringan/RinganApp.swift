@@ -13,6 +13,7 @@ struct RinganApp: App {
             MenuBarContent()
                 .environmentObject(AppContext.shared.watcher)
                 .environmentObject(AppContext.shared.videoWatcher)
+                .environmentObject(AppContext.shared.pdfWatcher)
         }
         .commands {
             CommandGroup(replacing: .appSettings) {

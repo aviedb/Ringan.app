@@ -166,7 +166,8 @@ final class FloatingPreview: ObservableObject {
                 }
             } else {
                 let box = await Task.detached(priority: .utility) {
-                    SendableBox(value: ImagePreview.cgImage(url: url, maxPixel: 160))
+                    SendableBox(value: ImagePreview.cgImage(url: url, maxPixel: 160)
+                        ?? ImagePreview.pdfFirstPage(url: url, maxPixel: 160))
                 }.value
                 image = box.value
             }

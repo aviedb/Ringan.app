@@ -1,6 +1,7 @@
 import Foundation
 import CoreGraphics
 import ImageIO
+import PDFKit
 
 // MARK: - Which files / formats the app handles
 
@@ -164,6 +165,19 @@ nonisolated enum ImagePreview {
         ]
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
+
+    /// The first page of a PDF as a CGImage. ImageIO can't read PDFs, so this uses PDFKit instead.
+    static func pdfFirstPage(url: URL, maxPixel: Int) -> CGImage? {
+        guard let document = PDFDocument(url: url), let page = document.page(at: 0) else { return nil }
+        let bounds = page.bounds(for: .cropBox)
+        let scale = maxPixel > 0 && bounds.width > 0 ? CGFloat(maxPixel) / bounds.width : 1
+        let size = CGSize(width: max(1, bounds.width * scale), height: max(1, bounds.height * scale))
+        // PDFPage.thumbnail discards the image when its context can't be created, so fall back to drawing.
+        if let image = page.thumbnail(of: size, for: .cropBox).cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            return image
+        }
+        return nil
+    }
 }
 
 
@@ -176,24 +190,32 @@ nonisolated enum MediaFiles {
         "mp4", "m4v", "mov", "mkv", "webm", "avi", "mpg", "mpeg", "wmv", "flv", "mts", "m2ts", "3gp", "ogv"
     ]
 
+    static let pdfExtensions: Set<String> = ["pdf"]
+
     static func kind(of url: URL) -> MediaKind? {
         let ext = url.pathExtension.lowercased()
         if ImageFiles.accepted.contains(ext) { return .image }
         if videoExtensions.contains(ext) { return .video }
+        if pdfExtensions.contains(ext) { return .pdf }
         return nil
     }
 
-    /// Expands folders (recursively) and sorts what it finds into images and videos.
-    static func collect(from urls: [URL]) -> (images: [URL], videos: [URL], skipped: Int) {
+    /// Expands folders (recursively) and sorts what it finds into images, videos and PDFs.
+    static func collect(from urls: [URL]) -> (images: [URL], videos: [URL], pdfs: [URL], skipped: Int) {
         var images: [URL] = []
         var videos: [URL] = []
+        var pdfs: [URL] = []
         var seen = Set<String>()
         var skipped = 0
 
         func consider(_ url: URL) {
             guard let kind = kind(of: url) else { skipped += 1; return }
             guard seen.insert(url.path).inserted else { return }
-            if kind == .image { images.append(url) } else { videos.append(url) }
+            switch kind {
+            case .image: images.append(url)
+            case .video: videos.append(url)
+            case .pdf: pdfs.append(url)
+            }
         }
 
         for url in urls {
@@ -209,6 +231,6 @@ nonisolated enum MediaFiles {
                 consider(url)
             }
         }
-        return (images, videos, skipped)
+        return (images, videos, pdfs, skipped)
     }
 }

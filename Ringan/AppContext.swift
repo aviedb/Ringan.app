@@ -61,13 +61,22 @@ final class AppContext {
     let settings = AppSettings()
     let ruleStore = RuleStore()
     let videoRuleStore = VideoRuleStore()
+    let pdfRuleStore = PDFRuleStore()
     /// The optional Remove background model: its download, install and removal.
     let backgroundModel = BackgroundModelStore()
     lazy var workspace = Workspace(app: appState)
     lazy var watcher = WatchManager(app: appState, store: ruleStore, settings: settings)
-    /// Video folders have their own list and their own queue. "Pause folder watching" pauses both.
+    /// Video folders have their own list and their own queue. "Pause folder watching" pauses both image and video watching.
     lazy var videoWatcher: VideoWatchManager = {
         let manager = VideoWatchManager(store: self.videoRuleStore)
+        self.watcher.$isPaused
+            .sink { [weak manager] paused in manager?.isPaused = paused }
+            .store(in: &self.cancellables)
+        return manager
+    }()
+    /// PDF folders have their own list and queue. "Pause folder watching" pauses all three watchers.
+    lazy var pdfWatcher: PDFWatchManager = {
+        let manager = PDFWatchManager(store: self.pdfRuleStore)
         self.watcher.$isPaused
             .sink { [weak manager] paused in manager?.isPaused = paused }
             .store(in: &self.cancellables)
@@ -240,6 +249,8 @@ final class AppContext {
                 .environmentObject(watcher)
                 .environmentObject(videoRuleStore)
                 .environmentObject(videoWatcher)
+                .environmentObject(pdfRuleStore)
+                .environmentObject(pdfWatcher)
                 .environmentObject(backgroundModel)
             settingsWindow = makeWindow(title: "Ringan Settings",
                                         size: NSSize(width: 780, height: 540),
@@ -330,6 +341,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         context.updateActivationPolicy()
         _ = context.watcher                    // creating these starts the folder watchers
         _ = context.videoWatcher
+        _ = context.pdfWatcher
         if context.settings.showWindowAtLaunch {
             context.showMainWindow()
         }

@@ -7,10 +7,10 @@ struct MainPanel: View {
     @EnvironmentObject private var workspace: Workspace
 
     var body: some View {
-        if workspace.activeKind == .video {
-            VideoMainPanel()
-        } else {
-            ImageMainPanel()
+        switch workspace.activeKind {
+        case .video: VideoMainPanel()
+        case .pdf: PDFMainPanel()
+        case .image: ImageMainPanel()
         }
     }
 }
@@ -380,13 +380,19 @@ struct RunBar: View {
 
     private var canRun: Bool {
         workspace.hasAction && workspace.runCount > 0 && !workspace.isRunning && workspace.toolsReady
-            && workspace.hasWorkToDo && backgroundModelReady
+            && workspace.hasWorkToDo && backgroundModelReady && mergeReady
     }
 
     /// Remove background only runs once its optional model is installed (and not in the middle of installing).
     private var backgroundModelReady: Bool {
         guard workspace.activeKind == .image, workspace.action == .removeBackground else { return true }
         return backgroundModel.isInstalled && !backgroundModel.isBusy
+    }
+
+    /// Merging needs at least two PDFs.
+    private var mergeReady: Bool {
+        guard workspace.activeKind == .pdf, workspace.pdfAction == .merge else { return true }
+        return workspace.pdfCount >= 2
     }
 
     var body: some View {

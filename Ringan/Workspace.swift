@@ -8,6 +8,7 @@ struct PendingDrop: Identifiable {
     let id = UUID()
     let images: [URL]
     let videos: [URL]
+    let pdfs: [URL]
 }
 
 /// State of the main window: the dropped files (images and videos), the chosen action and its settings.
@@ -42,6 +43,15 @@ final class Workspace: ObservableObject {
     @Published var videoTrim = VideoTrimSettings()
     @Published var frameSettings = FrameSettings()
     @Published var frameFormat = ConvertSettings(target: "png", useOther: false, otherExtension: "", quality: 90)
+
+    // PDF actions
+    @Published var pdfAction: PDFAction?
+    @Published var pdfOptimize = PDFOptimizeSettings()
+    @Published var pdfCompress = PDFCompressSettings()
+    @Published var pdfToImages = PDFToImagesSettings()
+    /// Drag-and-drop order for the Merge & organize action.
+    @Published var mergeSession = MergeSession()
+
     /// The part to keep, per video. A video with no entry is untouched.
     @Published var trimRanges: [UUID: TimeRange] = [:]
     @Published var frameTimes: [UUID: Double] = [:]
@@ -131,14 +141,17 @@ final class Workspace: ObservableObject {
 
     var hasImages: Bool { items.contains { $0.kind == .image } }
     var hasVideos: Bool { items.contains { $0.kind == .video } }
+    var hasPDFs: Bool { items.contains { $0.kind == .pdf } }
     var imageCount: Int { items.filter { $0.kind == .image }.count }
     var videoCount: Int { items.filter { $0.kind == .video }.count }
+    var pdfCount: Int { items.filter { $0.kind == .pdf }.count }
 
-    /// "3 images", "2 videos" or "3 images · 2 videos".
+    /// "3 images", "2 videos", "3 PDFs" or combinations like "3 images · 2 videos".
     var countText: String {
         var parts: [String] = []
         if imageCount > 0 { parts.append(imageCount == 1 ? "1 image" : "\(imageCount) images") }
         if videoCount > 0 { parts.append(videoCount == 1 ? "1 video" : "\(videoCount) videos") }
+        if pdfCount > 0 { parts.append(pdfCount == 1 ? "1 PDF" : "\(pdfCount) PDFs") }
         return parts.joined(separator: " · ")
     }
 
@@ -166,20 +179,47 @@ final class Workspace: ObservableObject {
     // MARK: Run bar helpers
 
     var hasAction: Bool {
-        activeKind == .image ? action != nil : videoAction != nil
+        switch activeKind {
+        case .image: return action != nil
+        case .video: return videoAction != nil
+        case .pdf: return pdfAction != nil
+        }
     }
 
     var runVerb: String {
-        activeKind == .image ? (action?.verb ?? "Run") : (videoAction?.verb ?? "Run")
+        switch activeKind {
+        case .image: return action?.verb ?? "Run"
+        case .video: return videoAction?.verb ?? "Run"
+        case .pdf: return pdfAction?.verb ?? "Run"
+        }
     }
 
-    /// "image(s)" or "video(s)" for the Run button.
-    var runNounSingular: String { activeKind == .image ? "image" : "video" }
-    var runNounPlural: String { activeKind == .image ? "images" : "videos" }
+    /// "image(s)", "video(s)" or "PDF(s)" for the Run button.
+    var runNounSingular: String {
+        switch activeKind {
+        case .image: return "image"
+        case .video: return "video"
+        case .pdf: return "PDF"
+        }
+    }
+    var runNounPlural: String {
+        switch activeKind {
+        case .image: return "images"
+        case .video: return "videos"
+        case .pdf: return "PDFs"
+        }
+    }
 
     /// The command-line tool the current mode needs is available.
     var toolsReady: Bool {
-        activeKind == .image ? app.runner != nil : ffmpegAvailable
+        switch activeKind {
+        case .image: return app.runner != nil
+        case .video: return ffmpegAvailable
+        case .pdf:
+            // Merging is qpdf only; everything else renders or re-compresses with Ghostscript.
+            if pdfAction == .merge { return ExternalTool.qpdf != nil }
+            return ExternalTool.gs != nil && ExternalTool.qpdf != nil
+        }
     }
 
     func isTrimModified(_ item: ImageItem) -> Bool {
@@ -194,7 +234,8 @@ final class Workspace: ObservableObject {
 
     /// How many files the current action would touch.
     var runCount: Int {
-        if activeKind == .video {
+        switch activeKind {
+        case .video:
             switch videoAction {
             case .trim?:
                 if let item = selectedItem, item.kind == .video, isTrimModified(item) { return 1 }
@@ -204,9 +245,12 @@ final class Workspace: ObservableObject {
             default:
                 return videoCount
             }
+        case .image:
+            if action == .crop { return items.filter { $0.kind == .image && cropRects[$0.id] != nil }.count }
+            return imageCount
+        case .pdf:
+            return pdfCount
         }
-        if action == .crop { return items.filter { $0.kind == .image && cropRects[$0.id] != nil }.count }
-        return imageCount
     }
 
     /// The text on the Run button.
@@ -285,36 +329,48 @@ final class Workspace: ObservableObject {
 
     // MARK: - Adding / removing files
 
-    /// Ringan works with ONE kind of file at a time, because images and videos use different tools.
-    /// Files of the kind already in the list are added. If a different kind (or both) arrives, we ask.
+    /// Ringan works with ONE kind of file at a time, because images, videos and PDFs use different tools.
+    /// Files of the kind already in the list are added. If a different kind (or several) arrives, we ask.
     func add(_ urls: [URL]) {
         guard !isRunning else { return }
         let collected = MediaFiles.collect(from: urls)
         let existing = Set(items.map { $0.url })
         let images = collected.images.filter { !existing.contains($0) }
         let videos = collected.videos.filter { !existing.contains($0) }
+        let pdfs = collected.pdfs.filter { !existing.contains($0) }
 
         notice = collected.skipped > 0
             ? "\(collected.skipped) unsupported file\(collected.skipped == 1 ? "" : "s") skipped."
             : nil
-        guard !(images.isEmpty && videos.isEmpty) else { return }
+        guard !(images.isEmpty && videos.isEmpty && pdfs.isEmpty) else { return }
 
         if let current = items.first?.kind {
-            let other = current == .image ? videos : images
-            if other.isEmpty {
-                append(current == .image ? images : videos, kind: current)
-            } else {
-                pendingDrop = PendingDrop(images: images, videos: videos)
+            let matches: [URL]
+            switch current {
+            case .image: matches = images
+            case .video: matches = videos
+            case .pdf: matches = pdfs
+            }
+            if !matches.isEmpty {
+                append(matches, kind: current)
+            }
+            let hasOthers = (current != .image && !images.isEmpty) ||
+                            (current != .video && !videos.isEmpty) ||
+                            (current != .pdf && !pdfs.isEmpty)
+            if hasOthers {
+                pendingDrop = PendingDrop(images: images, videos: videos, pdfs: pdfs)
             }
             return
         }
 
-        if !images.isEmpty && !videos.isEmpty {
-            pendingDrop = PendingDrop(images: images, videos: videos)
-        } else if !images.isEmpty {
-            append(images, kind: .image)
-        } else {
-            append(videos, kind: .video)
+        let nonEmpty: [([URL], MediaKind)] = [
+            (images, .image), (videos, .video), (pdfs, .pdf)
+        ].filter { !$0.0.isEmpty }
+
+        if nonEmpty.count > 1 {
+            pendingDrop = PendingDrop(images: images, videos: videos, pdfs: pdfs)
+        } else if let (urls, kind) = nonEmpty.first {
+            append(urls, kind: kind)
         }
     }
 
@@ -334,12 +390,18 @@ final class Workspace: ObservableObject {
             await loadEncodersIfNeeded()
             await loadMetadata(for: ids)
         }
+        syncMergeSession()
     }
 
-    /// The user's answer to the "images or videos?" question.
+    /// The user's answer to the "images, videos or PDFs?" question.
     func resolveDrop(_ pending: PendingDrop, choose kind: MediaKind) {
         pendingDrop = nil
-        let urls = kind == .image ? pending.images : pending.videos
+        let urls: [URL]
+        switch kind {
+        case .image: urls = pending.images
+        case .video: urls = pending.videos
+        case .pdf: urls = pending.pdfs
+        }
         guard !urls.isEmpty, !isRunning else { return }
         if items.first?.kind == kind {
             append(urls, kind: kind)
@@ -358,6 +420,8 @@ final class Workspace: ObservableObject {
         cropPreview = nil
         action = nil
         videoAction = nil
+        pdfAction = nil
+        mergeSession = MergeSession()
         append(urls, kind: kind)
         purgeUnusedPastedFiles()
     }
@@ -379,8 +443,10 @@ final class Workspace: ObservableObject {
             replaceAll(with: collected.videos, kind: .video)
         } else if !collected.images.isEmpty {
             replaceAll(with: collected.images, kind: .image)
+        } else if !collected.pdfs.isEmpty {
+            replaceAll(with: collected.pdfs, kind: .pdf)
         } else {
-            notice = "These results (such as GIF or audio files) can't be edited further here."
+            notice = "These results can't be edited further here."
         }
     }
 
@@ -402,7 +468,9 @@ final class Workspace: ObservableObject {
         if items.isEmpty {
             action = nil
             videoAction = nil
+            pdfAction = nil
         }
+        syncMergeSession()
     }
 
     func clearAll() {
@@ -416,6 +484,8 @@ final class Workspace: ObservableObject {
         cropPreview = nil
         action = nil
         videoAction = nil
+        pdfAction = nil
+        mergeSession = MergeSession()
         rotate = RotateSettings()
         notice = nil
         purgeUnusedPastedFiles()
@@ -468,6 +538,17 @@ final class Workspace: ObservableObject {
         videoAction = newAction
     }
 
+    func choosePDF(_ newAction: PDFAction) {
+        pdfAction = newAction
+        if newAction == .merge { syncMergeSession() }
+    }
+
+    /// Keeps the merge organizer in step with the PDFs currently in the window.
+    func syncMergeSession() {
+        guard pdfAction == .merge else { return }
+        mergeSession.sync(with: items.filter { $0.kind == .pdf }.map { $0.url })
+    }
+
     func chooseOutputFolder() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
@@ -516,14 +597,19 @@ final class Workspace: ObservableObject {
             }
             let url = item.url
 
+            // PDFs can't be read by ImageIO, so use PDFKit for their first page.
+            let kind = item.kind
             let box = await Task.detached(priority: .utility) {
-                SendableBox(value: ImagePreview.cgImage(url: url, maxPixel: 240))
+                let image = kind == .pdf
+                    ? ImagePreview.pdfFirstPage(url: url, maxPixel: 240)
+                    : ImagePreview.cgImage(url: url, maxPixel: 240)
+                return SendableBox(value: image)
             }.value
             if let cg = box.value, let i = index(of: id) {
                 items[i].thumbnail = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
             }
 
-            if let runner = app.runner, let size = await pixelSize(of: url, runner: runner), let i = index(of: id) {
+            if item.kind == .image, let runner = app.runner, let size = await pixelSize(of: url, runner: runner), let i = index(of: id) {
                 items[i].pixelSize = size
             }
         }
@@ -700,7 +786,7 @@ final class Workspace: ObservableObject {
             urls = [picture]
         }
         guard !urls.isEmpty else {
-            notice = "The clipboard has no images or videos to paste."
+            notice = "The clipboard has no images, videos or PDFs to paste."
             return
         }
         add(urls)
@@ -907,16 +993,24 @@ final class Workspace: ObservableObject {
     // MARK: - Running
 
     func run() async {
-        if activeKind == .video {
-            await runVideos()
-        } else {
-            await runImages()
+        switch activeKind {
+        case .video: await runVideos()
+        case .image: await runImages()
+        case .pdf: await runPDFs()
         }
     }
 
     /// Stops the video that is encoding right now and the rest of the batch.
     func cancel() {
         ffmpegRunner?.cancel()
+    }
+
+    private var pdfProcessorSettings: PDFProcessorSettings {
+        var settings = PDFProcessorSettings()
+        settings.optimize = pdfOptimize
+        settings.compress = pdfCompress
+        settings.toImages = pdfToImages
+        return settings
     }
 
     private func runImages() async {
@@ -958,6 +1052,119 @@ final class Workspace: ObservableObject {
         if action == .rotate, items.contains(where: { if case .done = $0.status { return true } else { return false } }) {
             rotate = RotateSettings()
         }
+        isRunning = false
+        finishPendingClear()
+    }
+
+    private func runPDFs() async {
+        guard let action = pdfAction, !isRunning else { return }
+        let indices = items.indices.filter { items[$0].kind == .pdf }
+        guard !indices.isEmpty else { return }
+        guard let qpdf = ExternalTool.qpdf else { return }
+
+        if action == .merge {
+            await runMerge(qpdf: qpdf, indices: indices)
+            return
+        }
+
+        // Everything except merging renders or re-compresses with Ghostscript.
+        guard let gs = ExternalTool.gs else { return }
+
+        isRunning = true
+        discardStaging()
+        for i in indices { items[i].status = .idle }
+        let runFolder = beginStagingRun()
+
+        let processor = PDFProcessor(gs: gs, qpdf: qpdf, magick: app.runner)
+        let settings = pdfProcessorSettings
+        var reserved = Set<String>()
+
+        for index in indices {
+            let item = items[index]
+            items[index].status = .running(runningTitle(for: action))
+            do {
+                let folder = try stagingFolder(for: item.id, in: runFolder)
+                let status = try await processor.process(
+                    job: PDFJob(url: item.url, byteSize: item.byteSize),
+                    action: action,
+                    settings: settings,
+                    outputDirectory: folder,
+                    reserved: &reserved)
+                items[index].status = status
+                if case .done = status { stagedDirs[item.id] = folder }
+            } catch let skip as ItemSkip {
+                items[index].status = .skipped(skip.message)
+            } catch {
+                items[index].status = .failed(error.localizedDescription)
+            }
+        }
+        isRunning = false
+        finishPendingClear()
+    }
+
+    private func runningTitle(for action: PDFAction) -> String {
+        switch action {
+        case .optimize: return "Optimizing…"
+        case .compress: return "Compressing…"
+        case .toImages: return "Rendering pages…"
+        case .merge: return "Merging…"
+        }
+    }
+
+    private func runMerge(qpdf: URL, indices: [Int]) async {
+        let pdfItems = indices.map { items[$0] }
+        guard pdfItems.count >= 2 else {
+            notice = "Add at least two PDFs to merge them."
+            return
+        }
+
+        syncMergeSession()
+        let blocks = mergeSession.blocks
+        let totalPages = blocks.reduce(0) { $0 + $1.pages.count }
+        guard totalPages > 0 else {
+            notice = "There are no pages to merge."
+            return
+        }
+
+        isRunning = true
+        discardStaging()
+        for i in indices { items[i].status = .running("Merging…") }
+        let runFolder = beginStagingRun()
+
+        let firstID = pdfItems[0].id
+        let totalIn = pdfItems.reduce(Int64(0)) { $0 + $1.byteSize }
+
+        do {
+            let folder = try stagingFolder(for: firstID, in: runFolder)
+            let baseName = OutputNaming.sanitize(pdfItems[0].url.deletingPathExtension().lastPathComponent)
+            let output = folder.appendingPathComponent("\(baseName)_merged.pdf")
+
+            var args = ["--empty", "--pages"]
+            for block in blocks {
+                for page in block.pages {
+                    args.append(page.source.path)
+                    args.append(String(page.pageIndex + 1))
+                }
+            }
+            args += ["--", output.path]
+            try await MagickRunner(executable: qpdf).run(args)
+
+            let outBytes = fileSize(output)
+            let note = "\(totalPages) \(totalPages == 1 ? "page" : "pages")"
+            for i in indices {
+                if items[i].id == firstID {
+                    items[i].status = .done(output: output, inBytes: totalIn, outBytes: outBytes, note: note)
+                    stagedDirs[items[i].id] = folder
+                } else {
+                    items[i].status = .skipped("Included in the merged PDF")
+                }
+            }
+        } catch {
+            for i in indices {
+                items[i].status = .failed(error.localizedDescription)
+            }
+        }
+
         isRunning = false
         finishPendingClear()
     }
