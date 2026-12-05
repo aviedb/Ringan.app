@@ -9,6 +9,7 @@ nonisolated struct ProcessorSettings {
     var convert = ConvertSettings()
     var resize = ResizeSettings()
     var rotate = RotateSettings()
+    var beautify = BeautifySettings()
 }
 
 nonisolated struct ImageJob {
@@ -48,8 +49,8 @@ nonisolated struct ImageProcessor {
         let heicNote = isHEIC ? "saved as JPG" : ""
 
         switch action {
-        case .compress, .optimize, .removeBackground:
-            throw MagickError(message: "Compress, Smart optimize and Remove background don't use a single magick command.")
+        case .compress, .optimize, .removeBackground, .beautify:
+            throw MagickError(message: "Compress, Smart optimize, Remove background and Beautify don't use a single magick command.")
 
         case .convert:
             let s = settings.convert
@@ -153,6 +154,10 @@ nonisolated struct ImageProcessor {
         if action == .removeBackground {
             return try await removeBackground(job: job, outputDirectory: outputDirectory, reserved: &reserved)
         }
+        if action == .beautify {
+            return try await beautify(job: job, settings: settings.beautify,
+                                      outputDirectory: outputDirectory, reserved: &reserved)
+        }
 
         let plan = try Self.makePlan(action: action, settings: settings, job: job, writableFormats: writableFormats)
         let stem = OutputNaming.sanitize(job.url.deletingPathExtension().lastPathComponent) + plan.suffix
@@ -182,6 +187,26 @@ nonisolated struct ImageProcessor {
         let output = OutputNaming.uniqueURL(directory: directory, stem: stem, ext: "png", reserved: &reserved)
         try png.write(to: output, options: .atomic)
         return .done(output: output, inBytes: job.byteSize, outBytes: Int64(png.count), note: "transparent PNG")
+    }
+
+    /// Beautify screenshot. Drawn with Core Graphics rather than magick, so the result matches the live preview.
+    /// Always a PNG, so the rounded corners and a transparent background stay see-through.
+    private func beautify(job: ImageJob,
+                          settings: BeautifySettings,
+                          outputDirectory: URL?,
+                          reserved: inout Set<String>) async throws -> ItemStatus {
+        let url = job.url
+        let png = try await Task.detached(priority: .userInitiated) {
+            try BeautifyRenderer.beautifiedPNG(from: url, settings: settings)
+        }.value
+
+        let stem = OutputNaming.sanitize(job.url.deletingPathExtension().lastPathComponent)
+            + ImageAction.beautify.suffix
+        let directory = outputDirectory ?? job.url.deletingLastPathComponent()
+        let output = OutputNaming.uniqueURL(directory: directory, stem: stem, ext: "png", reserved: &reserved)
+        try png.write(to: output, options: .atomic)
+        let note = ImageFiles.normalizedExtension(job.url) == "png" ? "" : "saved as PNG"
+        return .done(output: output, inBytes: job.byteSize, outBytes: Int64(png.count), note: note)
     }
 
     private func processCompress(job: ImageJob,

@@ -31,7 +31,7 @@ struct ImageItem: Identifiable {
 // MARK: - Actions
 
 nonisolated enum ImageAction: String, CaseIterable, Identifiable {
-    case optimize, compress, convert, crop, resize, rotate, metadata, removeBackground
+    case optimize, compress, convert, crop, resize, rotate, metadata, removeBackground, beautify
 
     var id: String { rawValue }
 
@@ -45,6 +45,7 @@ nonisolated enum ImageAction: String, CaseIterable, Identifiable {
         case .rotate: return "Rotate & flip"
         case .metadata: return "Remove metadata"
         case .removeBackground: return "Remove background"
+        case .beautify: return "Beautify screenshot"
         }
     }
 
@@ -58,6 +59,7 @@ nonisolated enum ImageAction: String, CaseIterable, Identifiable {
         case .rotate: return "Turn or mirror the picture, with a live preview."
         case .metadata: return "Strip EXIF, GPS and camera data before sharing."
         case .removeBackground: return "Cut out the subject and keep a transparent background. Runs on your Mac."
+        case .beautify: return "Round the corners, add a soft shadow and set it on a background."
         }
     }
 
@@ -71,6 +73,7 @@ nonisolated enum ImageAction: String, CaseIterable, Identifiable {
         case .rotate: return "rotate.right"
         case .metadata: return "location.slash"
         case .removeBackground: return "person.and.background.dotted"
+        case .beautify: return "sparkles.rectangle.stack"
         }
     }
 
@@ -85,6 +88,7 @@ nonisolated enum ImageAction: String, CaseIterable, Identifiable {
         case .rotate: return "Apply to"
         case .metadata: return "Clean"
         case .removeBackground: return "Remove background from"
+        case .beautify: return "Beautify"
         }
     }
 
@@ -99,6 +103,7 @@ nonisolated enum ImageAction: String, CaseIterable, Identifiable {
         case .rotate: return "_rotated"
         case .metadata: return "_clean"
         case .removeBackground: return "_nobg"
+        case .beautify: return "_beautified"
         }
     }
 }

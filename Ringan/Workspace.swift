@@ -29,6 +29,7 @@ final class Workspace: ObservableObject {
     @Published var convert = ConvertSettings()
     @Published var resize = ResizeSettings()
     @Published var rotate = RotateSettings()
+    @Published var beautify = BeautifySettings()
     @Published var cropSettings = CropSettings()
     /// Crop rectangle per image, in oriented image pixels.
     @Published var cropRects: [UUID: CGRect] = [:]
@@ -319,6 +320,7 @@ final class Workspace: ObservableObject {
         settings.convert = convert
         settings.resize = resize
         settings.rotate = rotate
+        settings.beautify = beautify
         return settings
     }
 
@@ -1078,7 +1080,8 @@ final class Workspace: ObservableObject {
             let item = items[index]
             items[index].status = .running(action == .compress ? "Finding the best fit…"
                                            : (action == .optimize ? "Optimizing…"
-                                              : (action == .removeBackground ? "Removing the background…" : "Working…")))
+                                              : (action == .removeBackground ? "Removing the background…"
+                                                 : (action == .beautify ? "Beautifying…" : "Working…"))))
             do {
                 // The result waits in a temporary folder until the user copies or saves it.
                 let folder = try stagingFolder(for: item.id, in: runFolder)

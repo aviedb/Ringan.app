@@ -42,6 +42,7 @@ struct ImageMainPanel: View {
         case .rotate: RotatePanel()
         case .metadata: MetadataPanel()
         case .removeBackground: RemoveBackgroundPanel()
+        case .beautify: BeautifyPanel()
         }
     }
 }
