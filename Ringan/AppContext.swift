@@ -121,8 +121,17 @@ final class AppContext {
         pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
             // nil means the key press was handled here.
-            return MainActor.assumeIsolated { self.handlePasteShortcut(event) }
+            return MainActor.assumeIsolated { self.handleEscapeKey(event) == nil ? nil : self.handlePasteShortcut(event) }
         }
+    }
+
+    private func handleEscapeKey(_ event: NSEvent) -> NSEvent? {
+        guard event.keyCode == 53,
+              event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty,
+              let window = event.window, window === mainWindow,
+              window.attachedSheet == nil,
+              !(window.firstResponder is NSText) else { return event }
+        return workspace.handleEscape(confirm: settings.confirmEscToClear) ? nil : event
     }
 
     private func handlePasteShortcut(_ event: NSEvent) -> NSEvent? {

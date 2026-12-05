@@ -415,6 +415,14 @@ private struct GeneralTab: View {
             }
 
             Section {
+                Toggle("Press Esc twice to clear files", isOn: $settings.confirmEscToClear)
+            } header: {
+                Text("Files")
+            } footer: {
+                Text("Esc clears the files in the main window. When this is on, the first Esc shows a reminder and a second Esc within a few seconds clears them. When off, one Esc clears them right away.")
+            }
+
+            Section {
                 Toggle("Launch Ringan at login", isOn: loginBinding)
                 if let loginMessage {
                     Text(loginMessage).font(.caption).foregroundStyle(.orange)

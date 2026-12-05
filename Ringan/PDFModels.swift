@@ -15,7 +15,7 @@ nonisolated enum MediaKind: String {
 // MARK: - PDF actions
 
 nonisolated enum PDFAction: String, CaseIterable, Identifiable {
-    case optimize, compress, toImages, merge
+    case optimize, compress, toImages, organize
 
     var id: String { rawValue }
 
@@ -24,20 +24,20 @@ nonisolated enum PDFAction: String, CaseIterable, Identifiable {
         case .optimize: return "Smart optimize"
         case .compress: return "Compress to size"
         case .toImages: return "PDF to images"
-        case .merge: return "Merge & organize"
+        case .organize: return "Organize"
         }
     }
 
     var subtitle: String {
         switch self {
         case .optimize:
-            return "Makes the PDF smaller without changing its pages, using lossless cleanup first, then re-compressing the pictures inside."
+            return "Make PDFs smaller without changing their pages."
         case .compress:
             return "Get each PDF under a size you choose, like 2 MB."
         case .toImages:
-            return "Save each page as a PNG, JPG, WebP or other image, at the resolution you choose."
-        case .merge:
-            return "Combine several PDFs into one. Drag covers to reorder files, expand a file to rearrange its pages, and drag pages between files."
+            return "Save the pages you pick as PNG, JPG, WebP and more."
+        case .organize:
+            return "Reorder, remove or duplicate pages, and merge PDFs into one."
         }
     }
 
@@ -46,7 +46,7 @@ nonisolated enum PDFAction: String, CaseIterable, Identifiable {
         case .optimize: return "wand.and.stars"
         case .compress: return "arrow.down.right.and.arrow.up.left"
         case .toImages: return "photo.on.rectangle"
-        case .merge: return "square.stack.3d.up"
+        case .organize: return "square.stack.3d.up"
         }
     }
 
@@ -55,7 +55,7 @@ nonisolated enum PDFAction: String, CaseIterable, Identifiable {
         case .optimize: return "Optimize"
         case .compress: return "Compress"
         case .toImages: return "Export"
-        case .merge: return "Merge"
+        case .organize: return "Create"
         }
     }
 
@@ -64,7 +64,7 @@ nonisolated enum PDFAction: String, CaseIterable, Identifiable {
         case .optimize: return "_optimized"
         case .compress: return "_compressed"
         case .toImages: return ""
-        case .merge: return "_merged"
+        case .organize: return "_merged"
         }
     }
 }
@@ -99,31 +99,127 @@ nonisolated struct PDFToImagesSettings: Codable {
     var resolvedExtension: String { format.resolvedExtension }
 }
 
-// MARK: - Merge model
+// MARK: - Page selection (PDF to images)
 
-/// One page in the merge organizer. `source` is the PDF it actually comes from, which matters once a
+/// One PDF in the "PDF to images" page picker. Page numbers here are 0-based.
+struct PageSelectionFile: Identifiable {
+    let id = UUID()
+    let url: URL
+    let pageCount: Int
+    var selected: Set<Int>
+    var isExpanded: Bool
+    /// The page clicked last, so Shift-click can select a whole range.
+    var anchor: Int?
+}
+
+/// Which pages of each PDF get turned into images. By default every page is selected.
+@MainActor
+final class PageSelectionSession: ObservableObject {
+    @Published private(set) var files: [PageSelectionFile] = []
+
+    /// Adds new PDFs (all pages selected) and drops the ones taken out of the window,
+    /// keeping the choices made for the files that stay.
+    func sync(with urls: [URL]) {
+        let wanted = Set(urls)
+        var result = files.filter { wanted.contains($0.url) }
+        let existing = Set(result.map { $0.url })
+        for url in urls where !existing.contains(url) {
+            let count = MergeSession.pageCount(of: url)
+            // A single file opens straight away, so its pages are right there.
+            result.append(PageSelectionFile(url: url, pageCount: count, selected: Set(0..<count),
+                                            isExpanded: urls.count == 1))
+        }
+        result.sort { (urls.firstIndex(of: $0.url) ?? 0) < (urls.firstIndex(of: $1.url) ?? 0) }
+        guard result.map({ $0.url }) != files.map({ $0.url }) else { return }
+        files = result
+    }
+
+    var totalPages: Int { files.reduce(0) { $0 + $1.pageCount } }
+    var totalSelected: Int { files.reduce(0) { $0 + $1.selected.count } }
+
+    /// The 1-based pages to export for a file, or nil when every page is selected.
+    func exportPages(for url: URL) -> [Int]? {
+        guard let file = files.first(where: { $0.url == url }) else { return nil }
+        if file.selected.count == file.pageCount { return nil }
+        return file.selected.sorted().map { $0 + 1 }
+    }
+
+    func toggleExpanded(_ id: UUID) {
+        guard let index = files.firstIndex(where: { $0.id == id }) else { return }
+        withAnimation(.snappy(duration: 0.2)) { files[index].isExpanded.toggle() }
+    }
+
+    /// Clicks a page. With `extendingRange` (Shift held), every page between the last click and this one
+    /// is switched on or off, the same way the last-clicked page was.
+    func toggle(page: Int, in id: UUID, extendingRange: Bool) {
+        guard let index = files.firstIndex(where: { $0.id == id }) else { return }
+        var file = files[index]
+        if extendingRange, let anchor = file.anchor {
+            let range = min(anchor, page)...max(anchor, page)
+            if file.selected.contains(anchor) {
+                file.selected.formUnion(range)
+            } else {
+                file.selected.subtract(range)
+            }
+        } else {
+            if file.selected.contains(page) {
+                file.selected.remove(page)
+            } else {
+                file.selected.insert(page)
+            }
+            file.anchor = page
+        }
+        files[index] = file
+    }
+
+    /// Selects the pages that match `rule` (a 0-based page number). Pass a file to change only that one.
+    func select(in id: UUID? = nil, where rule: (Int) -> Bool) {
+        for index in files.indices where id == nil || files[index].id == id {
+            files[index].selected = Set((0..<files[index].pageCount).filter(rule))
+            files[index].anchor = nil
+        }
+    }
+
+    func selectAll(in id: UUID? = nil) { select(in: id) { _ in true } }
+    func selectNone(in id: UUID? = nil) { select(in: id) { _ in false } }
+    /// Pages 1, 3, 5… (page 1 is number 0 here).
+    func selectOdd(in id: UUID? = nil) { select(in: id) { $0 % 2 == 0 } }
+    func selectEven(in id: UUID? = nil) { select(in: id) { $0 % 2 == 1 } }
+}
+
+// MARK: - Organize model
+
+/// One page in the organizer. `source` is the PDF it actually comes from, which matters once a
 /// page is dragged into another file's block, and `pageIndex` is 0-based within that source PDF.
 struct MergePage: Identifiable {
     let id = UUID()
     let source: URL
     let pageIndex: Int
-    var thumbnail: NSImage?
+    /// nil for the page itself. 1 for the first copy of it, 2 for the second, and so on.
+    var copyNumber: Int? = nil
+
+    /// "Page 7", "Copy of Page 7", "Copy #2 of Page 7"…
+    var title: String {
+        let base = "Page \(pageIndex + 1)"
+        guard let number = copyNumber else { return base }
+        return number == 1 ? "Copy of \(base)" : "Copy #\(number) of \(base)"
+    }
 }
 
-/// One input PDF in the merge organizer. Pages can be moved between blocks.
+/// One input PDF in the organizer. Pages can be moved between blocks.
 struct MergeBlock: Identifiable {
     let id = UUID()
     let url: URL
     var colorIndex: Int
     var pages: [MergePage]
     var isExpanded = false
-    var cover: NSImage?
 }
 
-/// Holds the drag-and-drop order for the Merge & organize action.
+/// Holds the file and page order for the Organize action, and what is happening during a drag.
 @MainActor
 final class MergeSession: ObservableObject {
     @Published var blocks: [MergeBlock] = []
+    @Published private(set) var drag: Drag?
 
     /// Distinct outline colors so each input file is easy to tell apart.
     static let palette: [Color] = [.blue, .green, .orange, .pink, .purple, .teal, .indigo, .red]
@@ -131,6 +227,8 @@ final class MergeSession: ObservableObject {
     func color(for index: Int) -> Color {
         Self.palette[index % Self.palette.count]
     }
+
+    var totalPages: Int { blocks.reduce(0) { $0 + $1.pages.count } }
 
     /// Adds files that aren't in the session yet and removes any that were taken out of the window,
     /// keeping the user's ordering and page arrangement for files that stay.
@@ -148,7 +246,15 @@ final class MergeSession: ObservableObject {
         let colorsChanged = result.map { $0.colorIndex } != blocks.map { $0.colorIndex }
         guard urlsChanged || colorsChanged else { return }
         blocks = result
-        if urlsChanged { Task { await loadThumbnails() } }
+    }
+
+    /// Back to the files in the order they were added, with every page in its own file.
+    func reset(with urls: [URL]) {
+        finishDrag()
+        withAnimation(.snappy(duration: 0.2)) {
+            blocks = []
+            sync(with: urls)
+        }
     }
 
     private func makeBlock(url: URL, colorIndex: Int) -> MergeBlock {
@@ -161,134 +267,205 @@ final class MergeSession: ObservableObject {
         PDFDocument(url: url)?.pageCount ?? 0
     }
 
-    // MARK: Thumbnails
+    func toggleExpanded(_ id: UUID) {
+        guard let index = blocks.firstIndex(where: { $0.id == id }) else { return }
+        withAnimation(.snappy(duration: 0.2)) { blocks[index].isExpanded.toggle() }
+    }
 
-    func loadThumbnails() async {
-        // Covers come from each block's own file.
-        let covers = blocks.map { ($0.id, $0.url) }
-        // Pages can have come from any source file, so render from the page's own source.
-        let allPages = blocks.flatMap { $0.pages }
+    /// The outline color of the file a page originally came from. It stays with the page when the page
+    /// is moved into another file, so you can always tell where it started.
+    func originColor(of page: MergePage, in block: MergeBlock) -> Color {
+        if let origin = blocks.first(where: { $0.url == page.source }) {
+            return color(for: origin.colorIndex)
+        }
+        return color(for: block.colorIndex)
+    }
 
-        let result = await Task.detached(priority: .utility) {
-            () -> SendableBox<(covers: [UUID: NSImage], pages: [UUID: NSImage])> in
-            var coverImages: [UUID: NSImage] = [:]
-            var pageImages: [UUID: NSImage] = [:]
+    /// Takes a page out of the new PDF (the original file is not touched).
+    func removePage(_ id: UUID) {
+        guard let blockIndex = blocks.firstIndex(where: { $0.pages.contains { $0.id == id } }),
+              let pageIndex = blocks[blockIndex].pages.firstIndex(where: { $0.id == id }) else { return }
+        withAnimation(.snappy(duration: 0.2)) {
+            _ = blocks[blockIndex].pages.remove(at: pageIndex)
+        }
+    }
 
-            var documents: [URL: PDFDocument] = [:]
-            func document(for url: URL) -> PDFDocument? {
-                if let cached = documents[url] { return cached }
-                let opened = PDFDocument(url: url)
-                documents[url] = opened
-                return opened
-            }
+    /// Adds a copy of a page right after it. Copies are numbered per original page, whether the page being
+    /// duplicated is the original or one of its copies: "Copy of Page 7", then "Copy #2 of Page 7", and so on.
+    func duplicatePage(_ id: UUID) {
+        guard let blockIndex = blocks.firstIndex(where: { $0.pages.contains { $0.id == id } }),
+              let pageIndex = blocks[blockIndex].pages.firstIndex(where: { $0.id == id }) else { return }
+        let page = blocks[blockIndex].pages[pageIndex]
 
-            for (id, url) in covers {
-                if let first = document(for: url)?.page(at: 0) {
-                    coverImages[id] = first.thumbnail(of: CGSize(width: 220, height: 300), for: .cropBox)
-                }
-            }
-            for page in allPages {
-                if let pdfPage = document(for: page.source)?.page(at: page.pageIndex) {
-                    pageImages[page.id] = pdfPage.thumbnail(of: CGSize(width: 150, height: 200), for: .cropBox)
-                }
-            }
-            return SendableBox(value: (coverImages, pageImages))
-        }.value
+        // The highest number used so far for this page, in any file (the page itself counts as 0).
+        let highest = blocks
+            .flatMap { $0.pages }
+            .filter { $0.source == page.source && $0.pageIndex == page.pageIndex }
+            .map { $0.copyNumber ?? 0 }
+            .max() ?? 0
 
-        for blockIndex in blocks.indices {
-            if let cover = result.value.covers[blocks[blockIndex].id] {
-                blocks[blockIndex].cover = cover
-            }
-            for pageIndex in blocks[blockIndex].pages.indices {
-                let id = blocks[blockIndex].pages[pageIndex].id
-                if let image = result.value.pages[id] {
-                    blocks[blockIndex].pages[pageIndex].thumbnail = image
-                }
-            }
+        let copy = MergePage(source: page.source, pageIndex: page.pageIndex, copyNumber: highest + 1)
+        withAnimation(.snappy(duration: 0.2)) {
+            blocks[blockIndex].pages.insert(copy, at: pageIndex + 1)
         }
     }
 
     // MARK: Drag and drop
 
-    enum DropTarget {
+    enum Item: Equatable {
         case block(UUID)
         case page(UUID)
     }
 
-    enum DraggedItem {
-        case block(UUID)
-        case page(UUID)
+    /// Where the dragged item would end up if it were dropped now.
+    enum Landing: Equatable {
+        /// Between files: this position among the files (0 to the number of files).
+        case block(Int)
+        /// Inside a file: this position among its pages (0 to its number of pages).
+        case page(UUID, Int)
     }
 
-    static func dragPayload(_ item: DraggedItem) -> String {
-        switch item {
-        case .block(let id): return "block:\(id.uuidString)"
-        case .page(let id): return "page:\(id.uuidString)"
-        }
+    struct Drag: Equatable {
+        var item: Item
+        var landing: Landing?
     }
 
-    static func parsePayload(_ string: String) -> DraggedItem? {
-        let parts = string.split(separator: ":", maxSplits: 1).map(String.init)
-        guard parts.count == 2, let id = UUID(uuidString: parts[1]) else { return nil }
-        return parts[0] == "block" ? .block(id) : .page(id)
+    private var dragWatch: Task<Void, Never>?
+
+    func beginDrag(_ item: Item) {
+        drag = Drag(item: item, landing: nil)
+        watchForDragEnd()
     }
 
+    /// Moves the placeholder. Does nothing when it is already there, so dragging stays smooth.
+    func hover(_ landing: Landing?) {
+        guard var current = drag, current.landing != landing else { return }
+        current.landing = landing
+        withAnimation(.snappy(duration: 0.18)) { drag = current }
+    }
+
+    func finishDrag() {
+        dragWatch?.cancel()
+        dragWatch = nil
+        guard drag != nil else { return }
+        withAnimation(.snappy(duration: 0.18)) { drag = nil }
+    }
+
+    /// Drops the item where the placeholder is. Returns false when there is nowhere to drop it.
     @discardableResult
-    func handleDrop(_ payloads: [String], on target: DropTarget) -> Bool {
-        guard let first = payloads.first, let dragged = MergeSession.parsePayload(first) else { return false }
-        switch dragged {
-        case .block(let id): moveBlock(id, to: target)
-        case .page(let id): movePage(id, to: target)
-        }
+    func commitDrag() -> Bool {
+        defer { finishDrag() }
+        guard let drag, let landing = drag.landing else { return false }
+        withAnimation(.snappy(duration: 0.22)) { apply(drag.item, at: landing) }
         return true
     }
 
-    private func moveBlock(_ id: UUID, to target: DropTarget) {
-        // Dropping a file onto itself (or onto one of its own pages) must not move it.
-        if case .block(let targetID) = target, targetID == id { return }
-        guard let from = blocks.firstIndex(where: { $0.id == id }) else { return }
-
-        let destination = targetIndex(for: target)
-        // A page target inside this same block would report its own index; treat that as no-op too.
-        if from == destination { return }
-
-        let block = blocks.remove(at: from)
-        let index = min(max(0, destination), blocks.count)
-        blocks.insert(block, at: index)
-    }
-
-    private func movePage(_ id: UUID, to target: DropTarget) {
-        guard let sourceBlockIndex = blocks.firstIndex(where: { $0.pages.contains { $0.id == id } }),
-              let sourcePageIndex = blocks[sourceBlockIndex].pages.firstIndex(where: { $0.id == id }) else { return }
-
-        switch target {
-        case .block(let blockID):
-            guard let destinationBlock = blocks.firstIndex(where: { $0.id == blockID }) else { return }
-            // Dropping a page onto its own file's cover means "move to the end of this file".
-            let page = blocks[sourceBlockIndex].pages.remove(at: sourcePageIndex)
-            blocks[destinationBlock].pages.append(page)
-            blocks[destinationBlock].isExpanded = true
-
-        case .page(let targetPageID):
-            if targetPageID == id { return }
-            guard let destinationBlock = blocks.firstIndex(where: { $0.pages.contains { $0.id == targetPageID } }),
-                  let destinationPage = blocks[destinationBlock].pages.firstIndex(where: { $0.id == targetPageID }) else { return }
-
-            let page = blocks[sourceBlockIndex].pages.remove(at: sourcePageIndex)
-            // The removal shifted later pages in the same file down by one, so account for that.
-            var insertAt = destinationPage
-            if sourceBlockIndex == destinationBlock && sourcePageIndex < destinationPage {
-                insertAt -= 1
+    /// A drag that is let go outside any drop spot tells us nothing, so watch the mouse button instead.
+    private func watchForDragEnd() {
+        dragWatch?.cancel()
+        dragWatch = Task { [weak self] in
+            // The button is down while a drag is going on. Give the drag a moment to start first.
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            while !Task.isCancelled {
+                if NSEvent.pressedMouseButtons & 1 == 0 {
+                    // Let a drop that is about to arrive finish first.
+                    try? await Task.sleep(nanoseconds: 400_000_000)
+                    if !Task.isCancelled { self?.finishDrag() }
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 80_000_000)
             }
-            blocks[destinationBlock].pages.insert(page, at: min(max(0, insertAt), blocks[destinationBlock].pages.count))
         }
     }
 
-    private func targetIndex(for target: DropTarget) -> Int {
-        switch target {
-        case .block(let id): return blocks.firstIndex(where: { $0.id == id }) ?? blocks.count
+    /// What the placeholder shows: a faded copy of the dragged item, in the color of the file it would land in.
+    var placeholderGhost: (url: URL, pageIndex: Int, color: Color)? {
+        guard let drag else { return nil }
+        switch drag.item {
+        case .block(let id):
+            guard let block = blocks.first(where: { $0.id == id }) else { return nil }
+            return (block.url, 0, color(for: block.colorIndex))
         case .page(let id):
-            return blocks.firstIndex(where: { $0.pages.contains { $0.id == id } }) ?? blocks.count
+            for block in blocks {
+                guard let page = block.pages.first(where: { $0.id == id }) else { continue }
+                // The placeholder wears the page's own (original) color, like the card that will land there.
+                return (page.source, page.pageIndex, originColor(of: page, in: block))
+            }
+            return nil
+        }
+    }
+
+    // MARK: Where would it land?
+
+    /// A file or page dragged over a file's card.
+    /// `firstHalf` is true while the pointer is over the left half of the card.
+    func landing(overBlock id: UUID, firstHalf: Bool) -> Landing? {
+        guard let drag, let target = blocks.firstIndex(where: { $0.id == id }) else { return nil }
+        switch drag.item {
+        case .block(let draggedID):
+            guard let from = blocks.firstIndex(where: { $0.id == draggedID }) else { return nil }
+            return blockLanding(at: firstHalf ? target : target + 1, from: from)
+        case .page(let pageID):
+            // A page dropped on a file's card goes to the end of that file.
+            let count = blocks[target].pages.count
+            return pageLanding(pageID: pageID, block: id, at: count)
+        }
+    }
+
+    /// A file or page dragged over a page card.
+    func landing(overPage id: UUID, firstHalf: Bool) -> Landing? {
+        guard let drag,
+              let blockIndex = blocks.firstIndex(where: { $0.pages.contains { $0.id == id } }),
+              let pageIndex = blocks[blockIndex].pages.firstIndex(where: { $0.id == id }) else { return nil }
+        switch drag.item {
+        case .block(let draggedID):
+            // A page card belongs to a file, so dropping on it means "after that file".
+            guard let from = blocks.firstIndex(where: { $0.id == draggedID }) else { return nil }
+            return blockLanding(at: blockIndex + 1, from: from)
+        case .page(let draggedID):
+            if draggedID == id { return nil }
+            return pageLanding(pageID: draggedID, block: blocks[blockIndex].id,
+                               at: firstHalf ? pageIndex : pageIndex + 1)
+        }
+    }
+
+    /// nil when the file would stay exactly where it is.
+    private func blockLanding(at index: Int, from: Int) -> Landing? {
+        index == from || index == from + 1 ? nil : .block(index)
+    }
+
+    /// nil when the page would stay exactly where it is.
+    private func pageLanding(pageID: UUID, block: UUID, at index: Int) -> Landing? {
+        if let sourceBlock = blocks.first(where: { $0.pages.contains { $0.id == pageID } }),
+           sourceBlock.id == block,
+           let from = sourceBlock.pages.firstIndex(where: { $0.id == pageID }),
+           index == from || index == from + 1 {
+            return nil
+        }
+        return .page(block, index)
+    }
+
+    private func apply(_ item: Item, at landing: Landing) {
+        switch (item, landing) {
+        case (.block(let id), .block(let index)):
+            guard let from = blocks.firstIndex(where: { $0.id == id }) else { return }
+            let block = blocks.remove(at: from)
+            // Taking the file out shifted everything after it up by one.
+            let destination = from < index ? index - 1 : index
+            blocks.insert(block, at: min(max(0, destination), blocks.count))
+
+        case (.page(let id), .page(let blockID, let index)):
+            guard let sourceBlock = blocks.firstIndex(where: { $0.pages.contains { $0.id == id } }),
+                  let sourcePage = blocks[sourceBlock].pages.firstIndex(where: { $0.id == id }),
+                  let destinationBlock = blocks.firstIndex(where: { $0.id == blockID }) else { return }
+            let page = blocks[sourceBlock].pages.remove(at: sourcePage)
+            var destination = index
+            if sourceBlock == destinationBlock && sourcePage < index { destination -= 1 }
+            blocks[destinationBlock].pages.insert(page, at: min(max(0, destination), blocks[destinationBlock].pages.count))
+            blocks[destinationBlock].isExpanded = true
+
+        default:
+            break
         }
     }
 }

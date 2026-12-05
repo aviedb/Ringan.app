@@ -5,6 +5,8 @@ import Foundation
 nonisolated struct PDFJob {
     let url: URL
     let byteSize: Int64
+    /// For PDF to images: the 1-based pages to save. nil means every page.
+    var pages: [Int]? = nil
 }
 
 nonisolated struct PDFProcessorSettings {
@@ -36,8 +38,8 @@ nonisolated struct PDFProcessor {
         case .toImages:
             return try await toImages(job: job, settings: settings.toImages,
                                       outputDirectory: outputDirectory, reserved: &reserved)
-        case .merge:
-            throw MagickError(message: "Merge is handled as one batch, not per file.")
+        case .organize:
+            throw MagickError(message: "Organize is handled as one batch, not per file.")
         }
     }
 
@@ -157,16 +159,20 @@ nonisolated struct PDFProcessor {
             throw MagickError(message: "This app only exports pages as image formats.")
         }
 
-        // Render every page to PNG first, at the chosen resolution. Ghostscript is the reliable PDF renderer.
+        // Render the pages to PNG first, at the chosen resolution. Ghostscript is the reliable PDF renderer.
         let pattern = workDir.appendingPathComponent("page-%04d.png").path
         let dpi = max(36, Int(settings.dpi))
-        let args = [
+        // The pages that were picked (all of them when none were singled out), in page order.
+        let pageNumbers = Array(Set(job.pages ?? [])).sorted()
+        var args = [
             "-dBATCH", "-dNOPAUSE", "-dSAFER",
             "-sDEVICE=png16m",
-            "-r\(dpi)",
-            "-sOutputFile=\(pattern)",
-            job.url.path
+            "-r\(dpi)"
         ]
+        if !pageNumbers.isEmpty {
+            args.append("-sPageList=" + pageNumbers.map(String.init).joined(separator: ","))
+        }
+        args += ["-sOutputFile=\(pattern)", job.url.path]
         _ = try await MagickRunner(executable: gs).run(args)
 
         let rendered = ((try? FileManager.default.contentsOfDirectory(at: workDir, includingPropertiesForKeys: nil)) ?? [])
@@ -185,7 +191,9 @@ nonisolated struct PDFProcessor {
         var totalOut: Int64 = 0
 
         for (index, pageFile) in rendered.enumerated() {
-            let pageStem = "\(stem)_page-\(String(format: "%03d", index + 1))"
+            // Files are named after the page's real number in the PDF, even when only some pages were picked.
+            let pageNumber = pageNumbers.indices.contains(index) ? pageNumbers[index] : index + 1
+            let pageStem = "\(stem)_page-\(String(format: "%03d", pageNumber))"
             let final = OutputNaming.uniqueURL(directory: directory, stem: pageStem, ext: ext, reserved: &reserved)
 
             if ext == "png" {

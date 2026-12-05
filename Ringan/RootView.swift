@@ -50,6 +50,20 @@ struct RootView: View {
                     .allowsHitTesting(false)
             }
         }
+        .overlay {
+            if workspace.escConfirmPending {
+                Label("Press Esc again to clear all files", systemImage: "escape")
+                    .font(.system(size: 17, weight: .semibold))
+                    .padding(.horizontal, 26)
+                    .padding(.vertical, 16)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.primary.opacity(0.10)))
+                    .shadow(color: .black.opacity(0.25), radius: 14, x: 0, y: 5)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    .allowsHitTesting(false)
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: workspace.escConfirmPending)
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: workspace.toast)
         .dropDestination(for: URL.self) { urls, _ in
             workspace.add(urls)

@@ -49,8 +49,10 @@ final class Workspace: ObservableObject {
     @Published var pdfOptimize = PDFOptimizeSettings()
     @Published var pdfCompress = PDFCompressSettings()
     @Published var pdfToImages = PDFToImagesSettings()
-    /// Drag-and-drop order for the Merge & organize action.
+    /// Drag-and-drop order for the Organize action.
     @Published var mergeSession = MergeSession()
+    /// Which pages of each PDF become images (PDF to images).
+    @Published var pageSelection = PageSelectionSession()
 
     /// The part to keep, per video. A video with no entry is untouched.
     @Published var trimRanges: [UUID: TimeRange] = [:]
@@ -65,6 +67,9 @@ final class Workspace: ObservableObject {
     /// The small "Copied to clipboard" / "Saved to …" message.
     @Published var toast: Toast?
     @Published var notice: String?
+    /// True for a couple of seconds after the first Esc, while a second Esc will clear the files.
+    @Published private(set) var escConfirmPending = false
+    private var escConfirmTask: Task<Void, Never>?
     @Published private(set) var writableFormats: Set<String> = []
     @Published private(set) var ffmpegEncoders: Set<String> = []
 
@@ -216,9 +221,12 @@ final class Workspace: ObservableObject {
         case .image: return app.runner != nil
         case .video: return ffmpegAvailable
         case .pdf:
-            // Merging is qpdf only; everything else renders or re-compresses with Ghostscript.
-            if pdfAction == .merge { return ExternalTool.qpdf != nil }
-            return ExternalTool.gs != nil && ExternalTool.qpdf != nil
+            // Organizing is qpdf only, PDF to images is Ghostscript only, and the rest use both.
+            switch pdfAction {
+            case .organize?: return ExternalTool.qpdf != nil
+            case .toImages?: return ExternalTool.gs != nil
+            default: return ExternalTool.gs != nil && ExternalTool.qpdf != nil
+            }
         }
     }
 
@@ -264,6 +272,7 @@ final class Workspace: ObservableObject {
             default: break
             }
         }
+        if activeKind == .pdf, pdfAction == .organize { return "Create PDF" }
         let count = runCount
         return "\(runVerb) \(count) \(count == 1 ? runNounSingular : runNounPlural)"
     }
@@ -276,9 +285,11 @@ final class Workspace: ObservableObject {
         }
     }
 
-    /// Some actions have nothing to do until a change is made first (Rotate & flip, before any button is pressed).
+    /// Some actions have nothing to do until a change is made first (Rotate & flip, before any button is pressed,
+    /// or PDF to images with no page picked).
     var hasWorkToDo: Bool {
         if activeKind == .image, action == .rotate { return !rotate.isUnchanged }
+        if activeKind == .pdf, pdfAction == .toImages { return pageSelection.totalSelected > 0 }
         return true
     }
 
@@ -390,7 +401,7 @@ final class Workspace: ObservableObject {
             await loadEncodersIfNeeded()
             await loadMetadata(for: ids)
         }
-        syncMergeSession()
+        syncPDFSessions()
     }
 
     /// The user's answer to the "images, videos or PDFs?" question.
@@ -422,6 +433,7 @@ final class Workspace: ObservableObject {
         videoAction = nil
         pdfAction = nil
         mergeSession = MergeSession()
+        pageSelection = PageSelectionSession()
         append(urls, kind: kind)
         purgeUnusedPastedFiles()
     }
@@ -452,6 +464,7 @@ final class Workspace: ObservableObject {
 
     func remove(_ id: UUID) {
         guard !isRunning else { return }
+        cancelEscConfirm()
         discardStaging()
         items.removeAll { $0.id == id }
         purgeUnusedPastedFiles()
@@ -470,7 +483,31 @@ final class Workspace: ObservableObject {
             videoAction = nil
             pdfAction = nil
         }
-        syncMergeSession()
+        syncPDFSessions()
+    }
+
+    /// Esc clears the files. With `confirm`, the first press only arms it and a second press within a few seconds clears.
+    /// Returns false when there was nothing to do, so the key press can pass through.
+    func handleEscape(confirm: Bool) -> Bool {
+        guard !items.isEmpty, !isRunning else { return false }
+        if !confirm || escConfirmPending {
+            cancelEscConfirm()
+            clearAll()
+            return true
+        }
+        escConfirmPending = true
+        escConfirmTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.escConfirmPending = false
+        }
+        return true
+    }
+
+    func cancelEscConfirm() {
+        escConfirmTask?.cancel()
+        escConfirmTask = nil
+        escConfirmPending = false
     }
 
     func clearAll() {
@@ -486,6 +523,7 @@ final class Workspace: ObservableObject {
         videoAction = nil
         pdfAction = nil
         mergeSession = MergeSession()
+        pageSelection = PageSelectionSession()
         rotate = RotateSettings()
         notice = nil
         purgeUnusedPastedFiles()
@@ -540,13 +578,22 @@ final class Workspace: ObservableObject {
 
     func choosePDF(_ newAction: PDFAction) {
         pdfAction = newAction
-        if newAction == .merge { syncMergeSession() }
+        syncPDFSessions()
     }
 
-    /// Keeps the merge organizer in step with the PDFs currently in the window.
-    func syncMergeSession() {
-        guard pdfAction == .merge else { return }
-        mergeSession.sync(with: items.filter { $0.kind == .pdf }.map { $0.url })
+    /// Keeps the Organize and PDF to images pickers in step with the PDFs currently in the window.
+    func syncPDFSessions() {
+        let urls = items.filter { $0.kind == .pdf }.map { $0.url }
+        switch pdfAction {
+        case .organize?: mergeSession.sync(with: urls)
+        case .toImages?: pageSelection.sync(with: urls)
+        default: break
+        }
+    }
+
+    /// Puts the files and pages in Organize back to how they were added.
+    func resetMergeSession() {
+        mergeSession.reset(with: items.filter { $0.kind == .pdf }.map { $0.url })
     }
 
     func chooseOutputFolder() {
@@ -1060,32 +1107,46 @@ final class Workspace: ObservableObject {
         guard let action = pdfAction, !isRunning else { return }
         let indices = items.indices.filter { items[$0].kind == .pdf }
         guard !indices.isEmpty else { return }
-        guard let qpdf = ExternalTool.qpdf else { return }
 
-        if action == .merge {
+        if action == .organize {
+            guard let qpdf = ExternalTool.qpdf else { return }
             await runMerge(qpdf: qpdf, indices: indices)
             return
         }
 
-        // Everything except merging renders or re-compresses with Ghostscript.
+        // Everything else renders or re-compresses with Ghostscript. Only Smart optimize and Compress also use qpdf.
         guard let gs = ExternalTool.gs else { return }
+        let qpdf = ExternalTool.qpdf
+        if action != .toImages, qpdf == nil { return }
 
         isRunning = true
         discardStaging()
         for i in indices { items[i].status = .idle }
         let runFolder = beginStagingRun()
 
-        let processor = PDFProcessor(gs: gs, qpdf: qpdf, magick: app.runner)
+        // PDF to images never calls qpdf, so Ghostscript stands in for it there.
+        let processor = PDFProcessor(gs: gs, qpdf: qpdf ?? gs, magick: app.runner)
         let settings = pdfProcessorSettings
         var reserved = Set<String>()
 
         for index in indices {
             let item = items[index]
+
+            // PDF to images: only the pages that were picked. A file with no page picked is skipped.
+            var job = PDFJob(url: item.url, byteSize: item.byteSize)
+            if action == .toImages, let pages = pageSelection.exportPages(for: item.url) {
+                guard !pages.isEmpty else {
+                    items[index].status = .skipped("No pages selected.")
+                    continue
+                }
+                job.pages = pages
+            }
+
             items[index].status = .running(runningTitle(for: action))
             do {
                 let folder = try stagingFolder(for: item.id, in: runFolder)
                 let status = try await processor.process(
-                    job: PDFJob(url: item.url, byteSize: item.byteSize),
+                    job: job,
                     action: action,
                     settings: settings,
                     outputDirectory: folder,
@@ -1107,37 +1168,38 @@ final class Workspace: ObservableObject {
         case .optimize: return "Optimizing…"
         case .compress: return "Compressing…"
         case .toImages: return "Rendering pages…"
-        case .merge: return "Merging…"
+        case .organize: return "Organizing…"
         }
     }
 
     private func runMerge(qpdf: URL, indices: [Int]) async {
+        // A single PDF is fine too: its pages can be reordered, removed or duplicated.
         let pdfItems = indices.map { items[$0] }
-        guard pdfItems.count >= 2 else {
-            notice = "Add at least two PDFs to merge them."
-            return
-        }
+        guard !pdfItems.isEmpty else { return }
 
-        syncMergeSession()
+        syncPDFSessions()
         let blocks = mergeSession.blocks
         let totalPages = blocks.reduce(0) { $0 + $1.pages.count }
         guard totalPages > 0 else {
-            notice = "There are no pages to merge."
+            notice = "There are no pages left. Reset the order, or add a copy of a page."
             return
         }
 
         isRunning = true
         discardStaging()
-        for i in indices { items[i].status = .running("Merging…") }
+        for i in indices { items[i].status = .running("Organizing…") }
         let runFolder = beginStagingRun()
 
         let firstID = pdfItems[0].id
         let totalIn = pdfItems.reduce(Int64(0)) { $0 + $1.byteSize }
+        // The new PDF is named after the first file. "_merged" when pages from several files go in, "_organized" otherwise.
+        let sources = Set(blocks.flatMap { $0.pages.map { $0.source } })
+        let suffix = sources.count > 1 ? "_merged" : "_organized"
 
         do {
             let folder = try stagingFolder(for: firstID, in: runFolder)
             let baseName = OutputNaming.sanitize(pdfItems[0].url.deletingPathExtension().lastPathComponent)
-            let output = folder.appendingPathComponent("\(baseName)_merged.pdf")
+            let output = folder.appendingPathComponent("\(baseName)\(suffix).pdf")
 
             var args = ["--empty", "--pages"]
             for block in blocks {
@@ -1156,7 +1218,7 @@ final class Workspace: ObservableObject {
                     items[i].status = .done(output: output, inBytes: totalIn, outBytes: outBytes, note: note)
                     stagedDirs[items[i].id] = folder
                 } else {
-                    items[i].status = .skipped("Included in the merged PDF")
+                    items[i].status = .skipped("Included in the new PDF")
                 }
             }
         } catch {

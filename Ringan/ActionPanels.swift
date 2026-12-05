@@ -56,7 +56,7 @@ private struct ActionGrid: View {
             VStack(alignment: .leading, spacing: 18) {
                 Text("What do you want to do?")
                     .font(.title.weight(.semibold))
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
+                UniformCardGrid(columns: columns, spacing: 14) {
                     ForEach(ImageAction.allCases) { action in
                         Button {
                             workspace.choose(action)
@@ -77,7 +77,8 @@ private struct ActionGrid: View {
                                 Spacer(minLength: 0)
                             }
                             .padding(16)
-                            .frame(maxWidth: .infinity, minHeight: 100, alignment: .topLeading)
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            .uniformCardHeight(minimum: 100)
                             .background(Color(nsColor: .controlBackgroundColor))
                             .clipShape(RoundedRectangle(cornerRadius: 14))
                             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.primary.opacity(0.08)))
@@ -380,19 +381,13 @@ struct RunBar: View {
 
     private var canRun: Bool {
         workspace.hasAction && workspace.runCount > 0 && !workspace.isRunning && workspace.toolsReady
-            && workspace.hasWorkToDo && backgroundModelReady && mergeReady
+            && workspace.hasWorkToDo && backgroundModelReady
     }
 
     /// Remove background only runs once its optional model is installed (and not in the middle of installing).
     private var backgroundModelReady: Bool {
         guard workspace.activeKind == .image, workspace.action == .removeBackground else { return true }
         return backgroundModel.isInstalled && !backgroundModel.isBusy
-    }
-
-    /// Merging needs at least two PDFs.
-    private var mergeReady: Bool {
-        guard workspace.activeKind == .pdf, workspace.pdfAction == .merge else { return true }
-        return workspace.pdfCount >= 2
     }
 
     var body: some View {
