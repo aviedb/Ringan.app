@@ -11,6 +11,8 @@ struct SettingsView: View {
                 .tabItem { Label("Image Folders", systemImage: "photo") }
             VideoFoldersTab()
                 .tabItem { Label("Video Folders", systemImage: "film") }
+            PDFFoldersTab()
+                .tabItem { Label("PDF Folders", systemImage: "doc.pdf") }
             GeneralTab()
                 .tabItem { Label("General", systemImage: "gearshape") }
             BackgroundModelSettingsTab()
@@ -385,6 +387,7 @@ private struct GeneralTab: View {
     @EnvironmentObject private var app: AppState
     @EnvironmentObject private var watcher: WatchManager
     @EnvironmentObject private var videoWatcher: VideoWatchManager
+    @EnvironmentObject private var pdfWatcher: PDFWatchManager
     @AppStorage("showMenuBarIcon") private var showMenuBarIcon = true
 
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
@@ -409,6 +412,14 @@ private struct GeneralTab: View {
                 Text("Dock & menu bar")
             } footer: {
                 Text(dockCaption)
+            }
+
+            Section {
+                Toggle("Press Esc twice to clear files", isOn: $settings.confirmEscToClear)
+            } header: {
+                Text("Files")
+            } footer: {
+                Text("Esc clears the files in the main window. When this is on, the first Esc shows a reminder and a second Esc within a few seconds clears them. When off, one Esc clears them right away.")
             }
 
             Section {
@@ -449,6 +460,8 @@ private struct GeneralTab: View {
                 toolRow("pngquant", found: ExternalTool.pngquant != nil)
                 toolRow("ffmpeg", found: ExternalTool.ffmpeg != nil)
                 toolRow("ffprobe", found: ExternalTool.ffprobe != nil)
+                toolRow("gs (Ghostscript)", found: ExternalTool.gs != nil)
+                toolRow("qpdf", found: ExternalTool.qpdf != nil)
                 LabeledContent("ImageMagick") {
                     Text(app.versionLine.isEmpty ? (app.problem ?? "Not found") : app.versionLine)
                         .font(.caption)
@@ -467,6 +480,7 @@ private struct GeneralTab: View {
             Section {
                 Text("Space saved by image folders: \(formatBytes(watcher.totalSavedBytes))")
                 Text("Space saved by video folders: \(formatBytes(videoWatcher.totalSavedBytes))")
+                Text("Space saved by PDF folders: \(formatBytes(pdfWatcher.totalSavedBytes))")
             } header: {
                 Text("This session")
             }

@@ -71,7 +71,7 @@ private struct VideoActionGrid: View {
             VStack(alignment: .leading, spacing: 18) {
                 Text("What do you want to do with the video?")
                     .font(.title.weight(.semibold))
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
+                UniformCardGrid(columns: columns, spacing: 14) {
                     ForEach(VideoAction.allCases) { action in
                         Button {
                             workspace.chooseVideo(action)
@@ -97,7 +97,8 @@ private struct VideoActionGrid: View {
                                 Spacer(minLength: 0)
                             }
                             .padding(16)
-                            .frame(maxWidth: .infinity, minHeight: 100, alignment: .topLeading)
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            .uniformCardHeight(minimum: 100)
                             .background(Color(nsColor: .controlBackgroundColor))
                             .clipShape(RoundedRectangle(cornerRadius: 14))
                             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.primary.opacity(0.08)))

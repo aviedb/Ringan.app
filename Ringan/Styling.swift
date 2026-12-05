@@ -197,3 +197,61 @@ struct WholeNumberSlider: View {
         Slider(value: Binding(get: { value }, set: { value = $0.rounded() }), in: range)
     }
 }
+
+// MARK: - Cards of the same height
+
+private struct CardHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+private struct TallestCardKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+private extension EnvironmentValues {
+    var tallestCard: CGFloat {
+        get { self[TallestCardKey.self] }
+        set { self[TallestCardKey.self] = newValue }
+    }
+}
+
+/// A grid whose cards all end up as tall as the tallest one. Give each card `.uniformCardHeight()`.
+struct UniformCardGrid<Content: View>: View {
+    let columns: [GridItem]
+    var spacing: CGFloat = 14
+    @ViewBuilder var content: Content
+
+    @State private var tallest: CGFloat = 0
+
+    var body: some View {
+        LazyVGrid(columns: columns, alignment: .leading, spacing: spacing) {
+            content
+        }
+        .environment(\.tallestCard, tallest)
+        .onPreferenceChange(CardHeightKey.self) { tallest = $0 }
+    }
+}
+
+private struct UniformCardHeight: ViewModifier {
+    let minimum: CGFloat
+    @Environment(\.tallestCard) private var tallest
+
+    func body(content: Content) -> some View {
+        content
+            // Measure the card as it wants to be, before it is stretched to the tallest one.
+            .background(GeometryReader { proxy in
+                Color.clear.preference(key: CardHeightKey.self, value: proxy.size.height)
+            })
+            .frame(minHeight: max(minimum, tallest), alignment: .topLeading)
+    }
+}
+
+extension View {
+    /// Inside a `UniformCardGrid`: at least `minimum` tall, and as tall as the tallest card.
+    func uniformCardHeight(minimum: CGFloat = 0) -> some View {
+        modifier(UniformCardHeight(minimum: minimum))
+    }
+}

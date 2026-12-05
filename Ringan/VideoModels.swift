@@ -1,12 +1,5 @@
 import Foundation
 
-// MARK: - Kinds of media
-
-nonisolated enum MediaKind: String {
-    case image
-    case video
-}
-
 // MARK: - What we know about a video (from ffprobe)
 
 nonisolated struct VideoInfo {

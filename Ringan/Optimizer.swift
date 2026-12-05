@@ -84,6 +84,8 @@ nonisolated enum ExternalTool {
 
     static var jpegoptim: URL? { locate("jpegoptim") }
     static var pngquant: URL? { locate("pngquant") }
+    static var gs: URL? { locate("gs") }
+    static var qpdf: URL? { locate("qpdf") }
 }
 
 // MARK: - The optimizer

@@ -130,6 +130,10 @@ final class AppSettings: ObservableObject {
     @Published var showFloatingPreview: Bool {
         didSet { UserDefaults.standard.set(showFloatingPreview, forKey: "showFloatingPreview") }
     }
+    /// Esc must be pressed twice to clear the files in the main window.
+    @Published var confirmEscToClear: Bool {
+        didSet { UserDefaults.standard.set(confirmEscToClear, forKey: "confirmEscToClear") }
+    }
     @Published var showWindowAtLaunch: Bool {
         didSet { UserDefaults.standard.set(showWindowAtLaunch, forKey: "showWindowAtLaunch") }
     }
@@ -144,6 +148,7 @@ final class AppSettings: ObservableObject {
     init() {
         let defaults = UserDefaults.standard
         showFloatingPreview = defaults.object(forKey: "showFloatingPreview") as? Bool ?? true
+        confirmEscToClear = defaults.object(forKey: "confirmEscToClear") as? Bool ?? true
         showWindowAtLaunch = defaults.object(forKey: "showWindowAtLaunch") as? Bool ?? true
         dockMode = DockMode(rawValue: defaults.string(forKey: "dockMode") ?? "") ?? .whileOpen
         let saved = OptimizeLevel(rawValue: defaults.string(forKey: "quickLevel") ?? "") ?? .balanced

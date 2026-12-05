@@ -7,10 +7,10 @@ struct MainPanel: View {
     @EnvironmentObject private var workspace: Workspace
 
     var body: some View {
-        if workspace.activeKind == .video {
-            VideoMainPanel()
-        } else {
-            ImageMainPanel()
+        switch workspace.activeKind {
+        case .video: VideoMainPanel()
+        case .pdf: PDFMainPanel()
+        case .image: ImageMainPanel()
         }
     }
 }
@@ -56,7 +56,7 @@ private struct ActionGrid: View {
             VStack(alignment: .leading, spacing: 18) {
                 Text("What do you want to do?")
                     .font(.title.weight(.semibold))
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
+                UniformCardGrid(columns: columns, spacing: 14) {
                     ForEach(ImageAction.allCases) { action in
                         Button {
                             workspace.choose(action)
@@ -77,7 +77,8 @@ private struct ActionGrid: View {
                                 Spacer(minLength: 0)
                             }
                             .padding(16)
-                            .frame(maxWidth: .infinity, minHeight: 100, alignment: .topLeading)
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            .uniformCardHeight(minimum: 100)
                             .background(Color(nsColor: .controlBackgroundColor))
                             .clipShape(RoundedRectangle(cornerRadius: 14))
                             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.primary.opacity(0.08)))

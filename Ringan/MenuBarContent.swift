@@ -5,22 +5,25 @@ import AppKit
 struct MenuBarContent: View {
     @EnvironmentObject private var watcher: WatchManager
     @EnvironmentObject private var videoWatcher: VideoWatchManager
+    @EnvironmentObject private var pdfWatcher: PDFWatchManager
 
     private var statusText: String {
         if watcher.isPaused { return "Folder watching is paused" }
         let images = watcher.activeFolderCount
         let videos = videoWatcher.activeFolderCount
-        if images == 0 && videos == 0 { return "No folders are being watched" }
+        let pdfs = pdfWatcher.activeFolderCount
+        if images == 0 && videos == 0 && pdfs == 0 { return "No folders are being watched" }
 
         var parts: [String] = []
         if images > 0 { parts.append(images == 1 ? "1 image folder" : "\(images) image folders") }
         if videos > 0 { parts.append(videos == 1 ? "1 video folder" : "\(videos) video folders") }
+        if pdfs > 0 { parts.append(pdfs == 1 ? "1 PDF folder" : "\(pdfs) PDF folders") }
         return "Watching " + parts.joined(separator: " · ")
     }
 
-    /// The latest activity from image and video folders together, newest first.
+    /// The latest activity from image, video and PDF folders together, newest first.
     private var recent: [ActivityEntry] {
-        let all = watcher.activity + videoWatcher.activity
+        let all = watcher.activity + videoWatcher.activity + pdfWatcher.activity
         return Array(all.sorted { $0.date > $1.date }.prefix(5))
     }
 
