@@ -175,6 +175,8 @@ struct BeforeAfterView: View {
 struct CanvasInfoBar: View {
     let item: ImageItem
     var extra: [String] = []
+    /// Videos play right in the canvas, so they don't need the Quick Look button (⌘Y still works).
+    var showsQuickLook = true
     @EnvironmentObject private var workspace: Workspace
 
     var body: some View {
@@ -195,14 +197,16 @@ struct CanvasInfoBar: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
-            Button {
-                workspace.toggleQuickLook()
-            } label: {
-                Image(systemName: "eye")
+            if showsQuickLook {
+                Button {
+                    workspace.toggleQuickLook()
+                } label: {
+                    Image(systemName: "eye")
+                }
+                .buttonStyle(.borderless)
+                .help("Quick Look (⌘Y)")
+                .accessibilityLabel("Quick Look")
             }
-            .buttonStyle(.borderless)
-            .help("Quick Look (⌘Y)")
-            .accessibilityLabel("Quick Look")
         }
         .font(.system(size: 12, weight: .medium))
         .lineLimit(1)
@@ -328,28 +332,64 @@ struct SinglePicture: View {
 
 // MARK: - Video canvas
 
-/// The canvas for video actions that work on the whole clip: a frame from the video and its details.
+/// The canvas for video actions that work on the whole clip: the video in a player, and its details.
+/// Once there's a result, a switch above the player picks which one plays.
 struct VideoCanvas: View {
     @EnvironmentObject private var workspace: Workspace
+    @State private var showResult = true
 
     var body: some View {
         if let item = workspace.selectedItem, item.kind == .video {
+            let result = playableResult(of: item)
             VStack(spacing: 14) {
-                if let info = item.video {
-                    FramePreview(url: item.url, time: min(1, info.duration * 0.1), height: nil)
+                if result != nil {
+                    Picker("Show", selection: $showResult) {
+                        Text("Original").tag(false)
+                        Text("Result").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                if let result, showResult {
+                    MediaPlayerView(url: result) { stillFallback(for: result, duration: item.video?.duration) }
+                        .id(result)
+                } else if let info = item.video {
+                    MediaPlayerView(url: item.url) { stillFallback(for: item.url, duration: info.duration) }
                         .id(item.id)
                 } else {
                     EmptyStateView(symbol: "film", title: workspace.ffmpegAvailable ? "Reading this video…"
                                                                                  : "Install ffmpeg to read this video",
                                    spinner: workspace.ffmpegAvailable)
                 }
-                CanvasInfoBar(item: item, extra: videoFacts(item.video))
+                CanvasInfoBar(item: item, extra: videoFacts(item.video), showsQuickLook: false)
             }
             .padding(24)
+            // A new result (or another video) shows the result first.
+            .onChange(of: result) { showResult = true }
         } else {
             EmptyStateView(symbol: "film", title: "Select a video in the list")
         }
     }
+
+    /// The finished result, while its file is still there.
+    private func playableResult(of item: ImageItem) -> URL? {
+        guard let url = resultURL(of: item), FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return url
+    }
+
+    /// What shows when macOS can't play a file: the picture for GIF/WebP results, otherwise an ffmpeg still frame.
+    @ViewBuilder
+    private func stillFallback(for url: URL, duration: Double?) -> some View {
+        if Self.pictureExtensions.contains(url.pathExtension.lowercased()) {
+            SinglePicture(url: url)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            FramePreview(url: url, time: min(1, (duration ?? 0) * 0.1), height: nil)
+        }
+    }
+
+    private static let pictureExtensions: Set<String> = ["gif", "webp", "png", "jpg", "jpeg", "heic", "tif", "tiff", "bmp", "avif"]
 
     private func videoFacts(_ info: VideoInfo?) -> [String] {
         guard let info else { return [] }

@@ -20,7 +20,9 @@ struct VideoMainPanel: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
                 ActionStartView<VideoAction>(heading: heading) { workspace.chooseVideo($0) } note: { action in
-                    workspace.videoCount > 1 && (action == .trim || action == .frame) ? "Works on the selected video" : nil
+                    if workspace.videoCount > 1 && action == .frame { return "Works on the selected video" }
+                    if workspace.videoCount > 1 && action == .edit { return "Joins all \(workspace.videoCount) videos" }
+                    return nil
                 }
             }
         }
@@ -38,7 +40,7 @@ struct VideoMainPanel: View {
         case .compress: VideoCompressPanel()
         case .downscale: VideoDownscalePanel()
         case .convert: VideoConvertPanel()
-        case .trim: VideoTrimPanel()
+        case .edit: VideoEditPanel()
         case .frame: VideoFramePanel()
         }
     }
@@ -57,7 +59,7 @@ private struct FFmpegMissingBanner: View {
     }
 }
 
-private struct VideoActionHeader: View {
+struct VideoActionHeader: View {
     let action: VideoAction
 
     var body: some View {
@@ -67,7 +69,7 @@ private struct VideoActionHeader: View {
 
 // MARK: - Shared option pickers
 
-private struct VideoCodecPicker: View {
+struct VideoCodecPicker: View {
     @Binding var codec: VideoCodec
 
     var body: some View {
@@ -84,7 +86,7 @@ private struct VideoCodecPicker: View {
     }
 }
 
-private struct VideoQualityPicker: View {
+struct VideoQualityPicker: View {
     @Binding var quality: VideoQuality
     let codec: VideoCodec
 
@@ -100,7 +102,7 @@ private struct VideoQualityPicker: View {
     }
 }
 
-private struct VideoSpeedPicker: View {
+struct VideoSpeedPicker: View {
     @Binding var speed: EncodeSpeed
 
     var body: some View {
@@ -362,46 +364,7 @@ struct VideoConvertPanel: View {
     }
 }
 
-// MARK: - Trim
-
-struct VideoTrimPanel: View {
-    @EnvironmentObject private var workspace: Workspace
-
-    var body: some View {
-        ActionLayout {
-            if let item = workspace.selectedItem, item.kind == .video, let info = item.video, info.duration > 0 {
-                TrimEditor(item: item, info: info)
-                    .id(item.id)
-                    .padding(24)
-            } else {
-                SelectVideoHint()
-            }
-        } inspector: {
-            VStack(alignment: .leading, spacing: 20) {
-                VideoActionHeader(action: .trim)
-
-                InspectorSection(title: "Method") {
-                    Picker("Method", selection: $workspace.videoTrim.mode) {
-                        ForEach(TrimMode.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.radioGroup)
-                    .labelsHidden()
-                    InspectorNote(workspace.videoTrim.mode == .precise
-                                  ? "Cuts exactly where you chose. The video is re-encoded at high quality, so it takes a little longer."
-                                  : "Instant and lossless, but it can only cut at keyframes, so the start may be a moment earlier than you chose.")
-                }
-
-                InspectorNote("Drag the handles under the picture to choose the part to keep. The picture shows the frame at the handle you moved.",
-                              symbol: "hand.draw")
-
-                if workspace.videoCount > 1 {
-                    InspectorNote("This trims the selected video. Pick another video in the list to trim it next.",
-                                  symbol: "info.circle")
-                }
-            }
-        }
-    }
-}
+// MARK: - Shared hints
 
 private struct SelectVideoHint: View {
     @EnvironmentObject private var workspace: Workspace
@@ -414,78 +377,6 @@ private struct SelectVideoHint: View {
                            spinner: workspace.ffmpegAvailable)
         } else {
             EmptyStateView(symbol: "film", title: "Select a video in the list")
-        }
-    }
-}
-
-private struct TrimEditor: View {
-    let item: ImageItem
-    let info: VideoInfo
-    @EnvironmentObject private var workspace: Workspace
-    @State private var scrub: Double = 0
-
-    private var range: TimeRange { workspace.trimRange(for: item) }
-
-    private var startBinding: Binding<Double> {
-        Binding(get: { range.start },
-                set: { value in
-                    var updated = range
-                    updated.start = min(max(0, value), updated.end - 0.1)
-                    workspace.setTrim(updated, for: item.id)
-                    scrub = updated.start
-                })
-    }
-
-    private var endBinding: Binding<Double> {
-        Binding(get: { range.end },
-                set: { value in
-                    var updated = range
-                    updated.end = max(min(info.duration, value), updated.start + 0.1)
-                    workspace.setTrim(updated, for: item.id)
-                    scrub = updated.end
-                })
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            FramePreview(url: item.url, time: scrub, height: nil)
-
-            RangeSlider(start: startBinding, end: endBinding, bounds: 0...info.duration) { moved in
-                scrub = moved
-            }
-
-            HStack(alignment: .top, spacing: 18) {
-                timeField("Start", binding: startBinding)
-                timeField("End", binding: endBinding)
-                Spacer(minLength: 0)
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("Keeping").font(.caption).foregroundStyle(.secondary)
-                    Text(formatTime(range.end - range.start)).font(.title3.weight(.semibold).monospacedDigit())
-                    Text("of \(formatTime(info.duration))").font(.caption).foregroundStyle(.secondary)
-                }
-                Button("Reset") {
-                    workspace.resetTrim(for: item.id)
-                    scrub = 0
-                }
-                .disabled(!workspace.isTrimModified(item))
-            }
-        }
-        .onAppear { scrub = range.start }
-    }
-
-    private func timeField(_ label: String, binding: Binding<Double>) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
-            HStack(spacing: 4) {
-                TextField("", value: binding, format: secondsFormat)
-                    .textFieldStyle(.roundedBorder)
-                    .multilineTextAlignment(.trailing)
-                    .frame(width: 80)
-                Text("s").foregroundStyle(.secondary)
-            }
-            Text(formatTime(binding.wrappedValue))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
         }
     }
 }
@@ -671,78 +562,5 @@ struct FramePreview: View {
                 failed = true
             }
         }
-    }
-}
-
-// MARK: - A slider with two handles
-
-private struct RangeSlider: View {
-    @Binding var start: Double
-    @Binding var end: Double
-    let bounds: ClosedRange<Double>
-    var minGap: Double = 0.1
-    var onMoved: (Double) -> Void = { _ in }
-
-    private let handleSize: CGFloat = 22
-
-    private var span: Double { max(bounds.upperBound - bounds.lowerBound, 0.0001) }
-
-    private func position(of value: Double, width: CGFloat) -> CGFloat {
-        handleSize / 2 + CGFloat((value - bounds.lowerBound) / span) * width
-    }
-
-    private func value(at x: CGFloat, width: CGFloat) -> Double {
-        bounds.lowerBound + Double((x - handleSize / 2) / width) * span
-    }
-
-    private var handle: some View {
-        Circle()
-            .fill(Color.white)
-            .overlay(Circle().stroke(Color.accentColor, lineWidth: 2))
-            .shadow(color: .black.opacity(0.25), radius: 1.5, y: 1)
-            .frame(width: handleSize, height: handleSize)
-    }
-
-    var body: some View {
-        GeometryReader { geometry in
-            let width = max(geometry.size.width - handleSize, 1)
-            let startX = position(of: start, width: width)
-            let endX = position(of: end, width: width)
-
-            ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(Color.secondary.opacity(0.25))
-                    .frame(height: 6)
-                    .padding(.horizontal, handleSize / 2)
-                Capsule()
-                    .fill(Color.accentColor)
-                    .frame(width: max(0, endX - startX), height: 6)
-                    .offset(x: startX)
-
-                handle
-                    .position(x: startX, y: geometry.size.height / 2)
-                    .gesture(
-                        DragGesture(minimumDistance: 0, coordinateSpace: .named("range"))
-                            .onChanged { drag in
-                                let raw = value(at: drag.location.x, width: width)
-                                let clamped = min(max(raw, bounds.lowerBound), end - minGap)
-                                start = clamped
-                                onMoved(clamped)
-                            })
-
-                handle
-                    .position(x: endX, y: geometry.size.height / 2)
-                    .gesture(
-                        DragGesture(minimumDistance: 0, coordinateSpace: .named("range"))
-                            .onChanged { drag in
-                                let raw = value(at: drag.location.x, width: width)
-                                let clamped = max(min(raw, bounds.upperBound), start + minGap)
-                                end = clamped
-                                onMoved(clamped)
-                            })
-            }
-            .coordinateSpace(name: "range")
-        }
-        .frame(height: 28)
     }
 }

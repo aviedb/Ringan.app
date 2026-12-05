@@ -47,7 +47,7 @@ final class Workspace: ObservableObject {
     @Published var videoCompress = VideoCompressSettings()
     @Published var videoDownscale = VideoDownscaleSettings()
     @Published var videoConvert = VideoConvertSettings()
-    @Published var videoTrim = VideoTrimSettings()
+    @Published var videoEdit = VideoEditSettings()
     @Published var frameSettings = FrameSettings()
     @Published var frameFormat = ConvertSettings(target: "png", useOther: false, otherExtension: "", quality: 90)
 
@@ -61,8 +61,8 @@ final class Workspace: ObservableObject {
     /// Which pages of each PDF become images (PDF to images).
     @Published var pageSelection = PageSelectionSession()
 
-    /// The part to keep, per video. A video with no entry is untouched.
-    @Published var trimRanges: [UUID: TimeRange] = [:]
+    /// The clips of the Edit action. Kept for the whole session, so switching actions doesn't lose an edit.
+    let editSession = VideoEditSession()
     @Published var frameTimes: [UUID: Double] = [:]
 
     @Published var pendingDrop: PendingDrop?
@@ -127,12 +127,17 @@ final class Workspace: ObservableObject {
         remember(\.videoCompress, $videoCompress, key: "videoCompress")
         remember(\.videoDownscale, $videoDownscale, key: "videoDownscale")
         remember(\.videoConvert, $videoConvert, key: "videoConvert")
-        remember(\.videoTrim, $videoTrim, key: "videoTrim")
+        remember(\.videoEdit, $videoEdit, key: "videoEdit")
         remember(\.frameSettings, $frameSettings, key: "frameSettings")
         remember(\.frameFormat, $frameFormat, key: "frameFormat")
         remember(\.pdfOptimize, $pdfOptimize, key: "pdfOptimize")
         remember(\.pdfCompress, $pdfCompress, key: "pdfCompress")
         remember(\.pdfToImages, $pdfToImages, key: "pdfToImages")
+
+        // The Run button and its hints depend on the clips (not on the playhead, which moves 30 times a second).
+        editSession.$clips
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
     }
 
     // MARK: - Remembered settings
@@ -169,7 +174,7 @@ final class Workspace: ObservableObject {
         videoCompress = VideoCompressSettings()
         videoDownscale = VideoDownscaleSettings()
         videoConvert = VideoConvertSettings()
-        videoTrim = VideoTrimSettings()
+        videoEdit = VideoEditSettings()
         frameSettings = FrameSettings()
         frameFormat = ConvertSettings(target: "png", useOther: false, otherExtension: "", quality: 90)
         pdfOptimize = PDFOptimizeSettings()
@@ -342,14 +347,9 @@ final class Workspace: ObservableObject {
         }
     }
 
-    func isTrimModified(_ item: ImageItem) -> Bool {
-        guard let range = trimRanges[item.id], let duration = item.video?.duration else { return false }
-        return range.start > 0.01 || range.end < duration - 0.01
-    }
-
-    /// Trim and Export frame are edits to ONE clip, so they work on the selected video only.
+    /// Export frame works on ONE clip, so only on the selected video.
     var videoActionIsSingle: Bool {
-        videoAction == .trim || videoAction == .frame
+        videoAction == .frame
     }
 
     /// How many files the current action would touch.
@@ -357,9 +357,8 @@ final class Workspace: ObservableObject {
         switch activeKind {
         case .video:
             switch videoAction {
-            case .trim?:
-                if let item = selectedItem, item.kind == .video, isTrimModified(item) { return 1 }
-                return 0
+            case .edit?:
+                return editSession.clips.isEmpty ? 0 : 1
             case .frame?:
                 return selectedItem?.kind == .video ? 1 : 0
             default:
@@ -379,7 +378,7 @@ final class Workspace: ObservableObject {
         if isRunning { return "Working…" }
         if activeKind == .video {
             switch videoAction {
-            case .trim?: return "Trim this video"
+            case .edit?: return editSession.clips.count > 1 ? "Export the edit" : "Export the trimmed video"
             case .frame?: return frameSettings.evenly ? "Export \(frameSettings.count) frames" : "Export this frame"
             default: break
             }
@@ -544,7 +543,7 @@ final class Workspace: ObservableObject {
         items = []
         selectedID = nil
         cropRects = [:]
-        trimRanges = [:]
+        editSession.clear()
         frameTimes = [:]
         cropPreview = nil
         action = nil
@@ -670,7 +669,6 @@ final class Workspace: ObservableObject {
 
         for id in replaced {
             cropRects[id] = nil
-            trimRanges[id] = nil
             frameTimes[id] = nil
         }
         let previousSelection = selectedID
@@ -714,7 +712,6 @@ final class Workspace: ObservableObject {
         items.removeAll { $0.id == id }
         purgeUnusedPastedFiles()
         cropRects[id] = nil
-        trimRanges[id] = nil
         frameTimes[id] = nil
         if selectedID == id {
             selectedID = items.first(where: { $0.kind == activeKind })?.id ?? items.first?.id
@@ -729,6 +726,7 @@ final class Workspace: ObservableObject {
             pdfAction = nil
         }
         syncPDFSessions()
+        syncEditSession()
     }
 
     /// Esc clears the files. With `confirm`, the first press only arms it and a second press within a few seconds clears.
@@ -766,7 +764,7 @@ final class Workspace: ObservableObject {
             }
             clearedSnapshot = ClearedSnapshot(items: kept, selectedID: selectedID, activeKind: activeKind,
                                               action: action, videoAction: videoAction, pdfAction: pdfAction,
-                                              cropRects: cropRects, trimRanges: trimRanges, frameTimes: frameTimes)
+                                              cropRects: cropRects, editClips: editSession.clips, frameTimes: frameTimes)
             let count = kept.count
             showToast("Cleared \(count) \(count == 1 ? "file" : "files")", symbol: "trash",
                       duration: 6, actionTitle: "Undo") { [weak self] in self?.undoClear() }
@@ -777,7 +775,7 @@ final class Workspace: ObservableObject {
         items = []
         selectedID = nil
         cropRects = [:]
-        trimRanges = [:]
+        editSession.clear()
         frameTimes = [:]
         cropPreview = nil
         action = nil
@@ -801,9 +799,9 @@ final class Workspace: ObservableObject {
         videoAction = snapshot.videoAction
         pdfAction = snapshot.pdfAction
         cropRects = snapshot.cropRects
-        trimRanges = snapshot.trimRanges
         frameTimes = snapshot.frameTimes
         syncPDFSessions()
+        editSession.restore(snapshot.editClips, sources: editSources)
         if action == .crop { refreshCropPreview() }
         toast = nil
     }
@@ -860,6 +858,20 @@ final class Workspace: ObservableObject {
 
     func chooseVideo(_ newAction: VideoAction) {
         videoAction = newAction
+        syncEditSession()
+    }
+
+    /// The videos that can go on the Edit timeline (their length is known).
+    var editSources: [EditSource] {
+        items.compactMap { item in
+            guard item.kind == .video, let info = item.video, info.duration > 0 else { return nil }
+            return EditSource(id: item.id, url: item.url, info: info)
+        }
+    }
+
+    /// Keeps the Edit clips in step with the videos in the list.
+    func syncEditSession() {
+        editSession.sync(with: editSources)
     }
 
     func choosePDF(_ newAction: PDFAction) {
@@ -956,6 +968,7 @@ final class Workspace: ObservableObject {
             if let info, let i = index(of: id) {
                 items[i].video = info
                 items[i].pixelSize = CGSize(width: info.width, height: info.height)
+                syncEditSession()
             }
         }
         if let ffmpeg = ExternalTool.ffmpeg {
@@ -1126,19 +1139,6 @@ final class Workspace: ObservableObject {
     }
 
     // MARK: - Video helpers
-
-    func trimRange(for item: ImageItem) -> TimeRange {
-        let duration = item.video?.duration ?? 0
-        return trimRanges[item.id] ?? TimeRange(start: 0, end: duration)
-    }
-
-    func setTrim(_ range: TimeRange, for id: UUID) {
-        trimRanges[id] = range
-    }
-
-    func resetTrim(for id: UUID) {
-        trimRanges[id] = nil
-    }
 
     func frameTime(for item: ImageItem) -> Double {
         frameTimes[item.id] ?? min(1, (item.video?.duration ?? 0) * 0.1)
@@ -1710,6 +1710,10 @@ final class Workspace: ObservableObject {
 
     private func runVideos() async {
         guard let videoAction, let ffmpeg = ExternalTool.ffmpeg, !isRunning else { return }
+        if videoAction == .edit {
+            await runVideoEdit(ffmpeg: ffmpeg)
+            return
+        }
         var indices = items.indices.filter { items[$0].kind == .video }
         if videoActionIsSingle {
             // One clip at a time: only the selected video.
@@ -1736,7 +1740,6 @@ final class Workspace: ObservableObject {
         settings.compress = videoCompress
         settings.downscale = videoDownscale
         settings.convert = videoConvert
-        settings.trim = videoTrim
         settings.frame = frameSettings
         settings.frameFormat = frameFormat
 
@@ -1752,11 +1755,6 @@ final class Workspace: ObservableObject {
             }
             advanceBatch(to: item.name, done: position)
 
-            if videoAction == .trim && !isTrimModified(item) {
-                items[index].status = .skipped("No trim range set for this video.")
-                continue
-            }
-
             let id = item.id
             items[index].status = .running("Starting…")
             items[index].progress = 0
@@ -1764,7 +1762,6 @@ final class Workspace: ObservableObject {
             let job = VideoJob(url: item.url,
                                byteSize: item.byteSize,
                                info: item.video,
-                               trim: trimRanges[id],
                                frameTime: frameTime(for: item))
             do {
                 // The result waits in a temporary folder until the user copies or saves it.
@@ -1790,6 +1787,68 @@ final class Workspace: ObservableObject {
             }
             items[index].progress = nil
         }
+
+        ffmpegRunner = nil
+        endBatch()
+        tidyStagingAfterRun()
+        isRunning = false
+        finishPendingClear()
+    }
+
+    /// Exports every clip of the Edit as one video. The result belongs to the video the first clip comes from.
+    private func runVideoEdit(ffmpeg: URL) async {
+        syncEditSession()
+        let clips = editSession.clips
+        let indices = items.indices.filter { items[$0].kind == .video }
+        guard let first = clips.first, editSession.hasEdits,
+              let ownerIndex = indices.first(where: { items[$0].id == first.sourceID }) else { return }
+
+        isRunning = true
+        discardStaging()
+        let usedSources = Set(clips.map(\.sourceID))
+        for i in indices {
+            items[i].status = .idle
+            items[i].progress = nil
+        }
+        let runFolder = beginStagingRun()
+        await loadEncodersIfNeeded()
+
+        let runner = FFmpegRunner(executable: ffmpeg)
+        ffmpegRunner = runner
+        let processor = VideoProcessor(ffmpeg: ffmpeg, runner: runner, magick: app.runner,
+                                       encoders: ffmpegEncoders, writableFormats: writableFormats)
+        let owner = items[ownerIndex]
+        let ownerID = owner.id
+        beginBatch(total: 1)
+        advanceBatch(to: owner.name, done: 0)
+        items[ownerIndex].status = .running("Starting…")
+        items[ownerIndex].progress = 0
+
+        let inBytes = items.filter { usedSources.contains($0.id) }.reduce(Int64(0)) { $0 + $1.byteSize }
+        do {
+            let folder = try stagingFolder(for: ownerID, in: runFolder)
+            let produced = try await processor.processEdit(
+                clips: clips,
+                settings: videoEdit,
+                baseName: owner.url.deletingPathExtension().lastPathComponent,
+                outputDirectory: folder,
+                progress: { fraction in
+                    Task { @MainActor [weak self] in self?.setProgress(fraction, for: ownerID) }
+                })
+            for i in indices {
+                if items[i].id == ownerID {
+                    items[i].status = .done(output: produced.url, inBytes: inBytes, outBytes: fileSize(produced.url),
+                                            note: produced.note)
+                    stagedDirs[ownerID] = folder
+                }
+                // The other videos went into the result. They stay as they are, not "skipped": nothing went wrong.
+            }
+        } catch is VideoCancelled {
+            if let i = index(of: ownerID) { items[i].status = .skipped("Cancelled") }
+        } catch {
+            if let i = index(of: ownerID) { items[i].status = .failed(error.localizedDescription) }
+        }
+        if let i = index(of: ownerID) { items[i].progress = nil }
 
         ffmpegRunner = nil
         endBatch()
@@ -1832,7 +1891,7 @@ struct ClearedSnapshot {
     let videoAction: VideoAction?
     let pdfAction: PDFAction?
     let cropRects: [UUID: CGRect]
-    let trimRanges: [UUID: TimeRange]
+    let editClips: [VideoClip]
     let frameTimes: [UUID: Double]
 }
 
@@ -1898,7 +1957,10 @@ extension Workspace {
             if action == .crop && runCount == 0 { return "Drag on the picture to draw a crop." }
             if action == .rotate && rotate.isUnchanged { return "Rotate or flip the picture first." }
         case .video:
-            if videoAction == .trim && runCount == 0 { return "Move the handles to choose the part to keep." }
+            if videoAction == .edit {
+                if editSession.clips.isEmpty { return "No clips left. Reset the edit to start over." }
+                if !editSession.hasEdits { return "Trim the video, split it, or add more videos to join." }
+            }
             if runCount == 0 { return "Select a video in the list." }
         case .pdf:
             if pdfAction == .toImages && pageSelection.totalSelected == 0 { return "Pick at least one page." }

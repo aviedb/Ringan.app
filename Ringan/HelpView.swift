@@ -127,7 +127,7 @@ private struct HelpPage: View {
         switch topic {
         case .gettingStarted: GettingStartedPage()
         case .images: ActionsPage<ImageAction>(intro: "Drop one image or many. Every action works on all of them at once, and the preview shows the one selected in the list.", details: imageDetail)
-        case .videos: ActionsPage<VideoAction>(intro: "Video tools use ffmpeg. Trim and Export frame work on the selected video; the others work on every video in the list.", details: videoDetail)
+        case .videos: ActionsPage<VideoAction>(intro: "Video tools use ffmpeg. Edit joins every video in the list into one; Export frame works on the selected video; the others work on every video in the list.", details: videoDetail)
         case .pdfs: ActionsPage<PDFAction>(intro: "PDF tools use Ghostscript and qpdf. Organize can merge several PDFs into one.", details: pdfDetail)
         case .results: ResultsPage()
         case .shortcuts: ShortcutsPage()
@@ -157,7 +157,7 @@ private struct HelpPage: View {
         case .optimize: return "Re-encodes with H.264 or HEVC for a much smaller file that looks about the same. The resolution never changes."
         case .compress: return "Type a size such as 25 MB. Ringan works out the bitrate and encodes in two passes, landing just under the target."
         case .downscale: return "Lower the resolution (for example 4K to 1080p) and cap the frame rate."
-        case .trim: return "Drag the two handles to keep only the part you want. Precise cuts re-encode; Fast cuts are instant but snap to keyframes."
+        case .edit: return "Every video in the list becomes a clip on a timeline. Drag the yellow handles to trim, split at the playhead (⌘B), reorder, copy or remove clips, then export them as one video with the size, frame rate and format you choose. Fast mode cuts one video without re-encoding."
         case .convert: return "Change the container or codec, make a GIF or animated WebP, or pull out just the audio. “Copy without re-encoding” is instant when the codecs fit."
         case .frame: return "Save one moment as an image, or several frames spaced evenly through the video, in any image format."
         }

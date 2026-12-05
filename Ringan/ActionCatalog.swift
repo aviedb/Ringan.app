@@ -56,7 +56,7 @@ extension VideoAction: WorkspaceAction {
     static var groups: [ActionGroup<VideoAction>] {
         [
             ActionGroup(title: "Make smaller", tint: GroupTint.smaller, actions: [.optimize, .compress, .downscale]),
-            ActionGroup(title: "Edit", tint: GroupTint.edit, actions: [.trim, .convert]),
+            ActionGroup(title: "Edit", tint: GroupTint.edit, actions: [.edit, .convert]),
             ActionGroup(title: "Export", tint: GroupTint.export, actions: [.frame])
         ]
     }

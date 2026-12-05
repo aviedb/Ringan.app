@@ -35,6 +35,13 @@ enum ShortcutCatalog {
             Entry(keys: "↩  or  ⌘↩", title: "Run the action"),
             Entry(keys: "⌘.", title: "Cancel a run (stops after the current file)")
         ]),
+        Group(title: "Video Edit", entries: [
+            Entry(keys: "Space", title: "Play or pause the edit (instead of Quick Look; ⌘Y still opens it)"),
+            Entry(keys: "←  →", title: "One frame back or forward (⇧ for one second)"),
+            Entry(keys: "I  O", title: "Start or end the clip at the playhead"),
+            Entry(keys: "⌘B", title: "Split the clip at the playhead"),
+            Entry(keys: "⌫", title: "Remove the clip under the playhead")
+        ]),
         Group(title: "Results", entries: [
             Entry(keys: "⌘S  or  ↩", title: "Save the results"),
             Entry(keys: "⇧⌘C", title: "Copy the results, to paste into another app")

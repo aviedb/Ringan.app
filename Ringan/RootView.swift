@@ -412,6 +412,8 @@ private struct FileListSidebar: View {
             if !workspace.isRunning { workspace.removeSelected() }
         }
         .onKeyPress(.space) {
+            // In video Edit, Space plays and pauses the edit instead (⌘Y still opens Quick Look).
+            if workspace.activeKind == .video && workspace.videoAction == .edit { return .ignored }
             workspace.toggleQuickLook()
             return .handled
         }
