@@ -56,6 +56,7 @@ final class Workspace: ObservableObject {
     @Published var pdfOptimize = PDFOptimizeSettings()
     @Published var pdfCompress = PDFCompressSettings()
     @Published var pdfToImages = PDFToImagesSettings()
+    @Published var pdfOrganize = PDFOrganizeSettings()
     /// Drag-and-drop order for the Organize action.
     @Published var mergeSession = MergeSession()
     /// Which pages of each PDF become images (PDF to images).
@@ -133,6 +134,7 @@ final class Workspace: ObservableObject {
         remember(\.pdfOptimize, $pdfOptimize, key: "pdfOptimize")
         remember(\.pdfCompress, $pdfCompress, key: "pdfCompress")
         remember(\.pdfToImages, $pdfToImages, key: "pdfToImages")
+        remember(\.pdfOrganize, $pdfOrganize, key: "pdfOrganize")
 
         // The Run button and its hints depend on the clips (not on the playhead, which moves 30 times a second).
         editSession.$clips
@@ -180,6 +182,7 @@ final class Workspace: ObservableObject {
         pdfOptimize = PDFOptimizeSettings()
         pdfCompress = PDFCompressSettings()
         pdfToImages = PDFToImagesSettings()
+        pdfOrganize = PDFOrganizeSettings()
     }
 
     // MARK: - Recent "Save to" folders
@@ -1683,8 +1686,20 @@ final class Workspace: ObservableObject {
                     args.append(String(page.pageIndex + 1))
                 }
             }
-            args += ["--", output.path]
-            try await MagickRunner(executable: qpdf).run(args)
+            if pdfOrganize.pageSize == .sameWidth {
+                // qpdf merges into a temporary file first, then every page is scaled to one width.
+                let merged = folder.appendingPathComponent("\(baseName)\(suffix)-unscaled.pdf")
+                args += ["--", merged.path]
+                try await MagickRunner(executable: qpdf).run(args)
+                let reference = pdfOrganize.widthReference
+                try await Task.detached(priority: .userInitiated) {
+                    try PDFPageScaler.scaleToSameWidth(input: merged, output: output, reference: reference)
+                }.value
+                try? FileManager.default.removeItem(at: merged)
+            } else {
+                args += ["--", output.path]
+                try await MagickRunner(executable: qpdf).run(args)
+            }
 
             let outBytes = fileSize(output)
             let note = "\(totalPages) \(totalPages == 1 ? "page" : "pages")"

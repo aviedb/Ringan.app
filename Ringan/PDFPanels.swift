@@ -439,6 +439,26 @@ private struct OrganizeContent: View {
                     .disabled(session.drag != nil)
                 }
 
+                InspectorSection(title: "Page size") {
+                    Picker("Page size", selection: $workspace.pdfOrganize.pageSize) {
+                        Text("Original").tag(OrganizePageSize.original)
+                        Text("Same Width").tag(OrganizePageSize.sameWidth)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+
+                    if workspace.pdfOrganize.pageSize == .sameWidth {
+                        Picker("Match", selection: $workspace.pdfOrganize.widthReference) {
+                            ForEach(OrganizeWidthReference.allCases) { reference in
+                                Text(reference.title).tag(reference)
+                            }
+                        }
+                        InspectorNote("Every page is scaled to the same width and keeps its proportions. Text stays sharp. Links and form fields are not kept.")
+                    } else {
+                        InspectorNote("Every page keeps the size it had in its own file.")
+                    }
+                }
+
                 InspectorSection(title: "How to") {
                     VStack(alignment: .leading, spacing: 8) {
                         InspectorNote("Drag files and pages into the order you want.", symbol: "hand.draw")

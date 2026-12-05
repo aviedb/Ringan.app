@@ -80,6 +80,36 @@ nonisolated struct PDFOptimizeSettings: Codable {
     var stripMetadata = true
 }
 
+/// How pages of different sizes end up in an organized PDF.
+nonisolated enum OrganizePageSize: String, Codable, CaseIterable, Identifiable {
+    /// Every page keeps the size it had in its own file.
+    case original
+    /// Every page is scaled, keeping its proportions, so all pages share one width.
+    case sameWidth
+
+    var id: String { rawValue }
+}
+
+/// Which page sets the shared width when pages are scaled to the same width.
+nonisolated enum OrganizeWidthReference: String, Codable, CaseIterable, Identifiable {
+    case firstPage, widest, narrowest
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .firstPage: return "First page"
+        case .widest: return "Widest page"
+        case .narrowest: return "Narrowest page"
+        }
+    }
+}
+
+nonisolated struct PDFOrganizeSettings: Codable {
+    var pageSize: OrganizePageSize = .original
+    var widthReference: OrganizeWidthReference = .firstPage
+}
+
 nonisolated struct PDFCompressSettings: Codable {
     var amount: Double = 2
     var unit: SizeUnit = .mb

@@ -1,4 +1,5 @@
 import Foundation
+import PDFKit
 
 // MARK: - Input types
 
@@ -294,4 +295,67 @@ nonisolated struct PDFProfile {
         PDFProfile(title: "Ebook", pdfSettings: "/ebook", resolution: 150, monoResolution: 300),
         PDFProfile(title: "Screen", pdfSettings: "/screen", resolution: 72, monoResolution: 200)
     ]
+}
+
+// MARK: - Same page width
+
+/// Redraws every page of a PDF so all pages share one width. Proportions are kept, so heights still
+/// differ when the pages have different shapes. Pages are drawn as vectors: text stays sharp and selectable.
+/// Links, form fields and the outline are not carried over.
+nonisolated enum PDFPageScaler {
+    static func scaleToSameWidth(input: URL, output: URL, reference: OrganizeWidthReference) throws {
+        guard let document = CGPDFDocument(input as CFURL), document.numberOfPages > 0 else {
+            throw MagickError(message: "The merged PDF could not be opened to resize its pages.")
+        }
+        let pages = (1...document.numberOfPages).compactMap { document.page(at: $0) }
+        let sizes = pages.map(visibleSize)
+
+        let widths = sizes.map(\.width).filter { $0 > 0 }
+        let targetWidth: CGFloat
+        switch reference {
+        case .firstPage: targetWidth = widths.first ?? 612
+        case .widest: targetWidth = widths.max() ?? 612
+        case .narrowest: targetWidth = widths.min() ?? 612
+        }
+
+        var info: [CFString: Any] = [kCGPDFContextCreator: "Ringan"]
+        if let title = PDFDocument(url: input)?.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String {
+            info[kCGPDFContextTitle] = title
+        }
+        var firstBox = CGRect(x: 0, y: 0, width: targetWidth, height: targetWidth)
+        guard let context = CGContext(output as CFURL, mediaBox: &firstBox, info as CFDictionary) else {
+            throw MagickError(message: "The resized PDF could not be written.")
+        }
+
+        for (page, size) in zip(pages, sizes) {
+            guard size.width > 0, size.height > 0 else { continue }
+            let scale = targetWidth / size.width
+            var box = CGRect(x: 0, y: 0, width: targetWidth, height: (size.height * scale).rounded(toPlaces: 2))
+            context.beginPage(mediaBox: &box)
+            context.saveGState()
+            context.scaleBy(x: scale, y: scale)
+            let rect = CGRect(origin: .zero, size: size)
+            // At the page's own size this transform only handles rotation and the crop box offset.
+            context.concatenate(page.getDrawingTransform(.cropBox, rect: rect, rotate: 0, preserveAspectRatio: true))
+            context.clip(to: page.getBoxRect(.cropBox))
+            context.drawPDFPage(page)
+            context.restoreGState()
+            context.endPage()
+        }
+        context.closePDF()
+    }
+
+    /// The size a page shows at: its crop box, turned when the page is rotated a quarter turn.
+    private static func visibleSize(of page: CGPDFPage) -> CGSize {
+        let box = page.getBoxRect(.cropBox).standardized
+        let quarterTurn = abs(page.rotationAngle) % 180 == 90
+        return quarterTurn ? CGSize(width: box.height, height: box.width) : box.size
+    }
+}
+
+private extension CGFloat {
+    nonisolated func rounded(toPlaces places: Int) -> CGFloat {
+        let factor = pow(10, CGFloat(places))
+        return (self * factor).rounded() / factor
+    }
 }
