@@ -24,15 +24,16 @@ struct PDFMainPanel: View {
 
     var body: some View {
         if let action = workspace.pdfAction {
-            VStack(spacing: 0) {
-                PDFActionTabs(current: action)
-                Divider()
-                panel(for: action)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            }
+            panel(for: action)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
-            PDFActionGrid()
+            ActionStartView<PDFAction>(heading: heading) { workspace.choosePDF($0) }
         }
+    }
+
+    private var heading: String {
+        workspace.pdfCount == 1 ? "What would you like to do with this PDF?"
+                                : "What would you like to do with \(workspace.pdfCount) PDFs?"
     }
 
     @ViewBuilder
@@ -46,68 +47,22 @@ struct PDFMainPanel: View {
     }
 }
 
-private struct PDFActionGrid: View {
-    @EnvironmentObject private var workspace: Workspace
-    private let columns = [GridItem(.adaptive(minimum: 250), spacing: 14)]
+private struct PDFActionHeader: View {
+    let action: PDFAction
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("What do you want to do with the PDF?")
-                    .font(.title.weight(.semibold))
-                UniformCardGrid(columns: columns, spacing: 14) {
-                    ForEach(PDFAction.allCases) { action in
-                        Button {
-                            workspace.choosePDF(action)
-                        } label: {
-                            HStack(alignment: .top, spacing: 14) {
-                                Image(systemName: action.symbol)
-                                    .font(.title)
-                                    .frame(width: 36)
-                                    .foregroundStyle(Color.accentColor)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(action.title).font(.headline)
-                                    Text(action.subtitle)
-                                        .font(.callout)
-                                        .foregroundStyle(.secondary)
-                                        .multilineTextAlignment(.leading)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                                Spacer(minLength: 0)
-                            }
-                            .padding(16)
-                            .frame(maxWidth: .infinity, alignment: .topLeading)
-                            .uniformCardHeight(minimum: 100)
-                            .background(Color(nsColor: .controlBackgroundColor))
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
-                            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.primary.opacity(0.08)))
-                            .contentShape(RoundedRectangle(cornerRadius: 14))
-                        }
-                        .buttonStyle(AppButtonStyle(.card))
-                    }
-                }
-            }
-            .padding(28)
-        }
+        InspectorHeader(symbol: action.symbol, title: action.title, subtitle: action.subtitle, tint: action.tint)
     }
 }
 
-private struct PDFActionTabs: View {
-    let current: PDFAction
-    @EnvironmentObject private var workspace: Workspace
+/// "Install the PDF tools once", with the exact command for what is missing.
+private struct PDFToolsNote: View {
+    let command: String
+    var title = "Install the PDF tools once"
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(PDFAction.allCases) { action in
-                    ChipButton(label: action.title, symbol: action.symbol, selected: action == current) {
-                        workspace.choosePDF(action)
-                    }
-                    .disabled(workspace.isRunning || workspace.hasPendingResults)
-                }
-            }
-            .padding(12)
-        }
+        CalloutBanner(symbol: "exclamationmark.triangle.fill", title: title,
+                      message: "Run this in Terminal:", command: command)
     }
 }
 
@@ -117,28 +72,29 @@ struct PDFOptimizePanel: View {
     @EnvironmentObject private var workspace: Workspace
 
     var body: some View {
-        PanelContainer(title: "Smart optimize",
-                       subtitle: "Makes each PDF smaller without changing its pages. Text stays sharp, and the pictures inside are re-compressed.") {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Strength").font(.headline)
-                Picker("", selection: $workspace.pdfOptimize.level) {
-                    Text("Balanced").tag(OptimizeLevel.balanced)
-                    Text("Aggressive").tag(OptimizeLevel.aggressive)
+        ActionLayout {
+            PDFCanvas()
+        } inspector: {
+            VStack(alignment: .leading, spacing: 20) {
+                PDFActionHeader(action: .optimize)
+
+                InspectorSection(title: "Strength") {
+                    Picker("Strength", selection: $workspace.pdfOptimize.level) {
+                        Text("Balanced").tag(OptimizeLevel.balanced)
+                        Text("Aggressive").tag(OptimizeLevel.aggressive)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    InspectorNote(levelDescription)
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(maxWidth: 340)
 
-                Text(levelDescription)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+                Toggle("Remove metadata", isOn: $workspace.pdfOptimize.stripMetadata)
 
-            Toggle("Remove metadata", isOn: $workspace.pdfOptimize.stripMetadata)
+                InspectorNote("Text stays sharp, and the pictures inside are re-compressed.")
 
-            if let command = missingPDFToolsCommand() {
-                BrewNote(message: "Install the PDF tools once in Terminal:", command: command)
+                if let command = missingPDFToolsCommand() {
+                    PDFToolsNote(command: command)
+                }
             }
         }
     }
@@ -162,44 +118,46 @@ struct PDFCompressPanel: View {
     ]
 
     var body: some View {
-        PanelContainer(title: "Compress to size",
-                       subtitle: "Each PDF is re-compressed to land just under the size you choose.") {
-            HStack(spacing: 10) {
-                Text("Make each PDF under")
-                TextField("", value: $workspace.pdfCompress.amount, format: numberFormat)
-                    .frame(width: 90)
-                    .multilineTextAlignment(.trailing)
-                    .textFieldStyle(.roundedBorder)
-                Picker("", selection: $workspace.pdfCompress.unit) {
-                    ForEach(SizeUnit.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 110)
-            }
+        ActionLayout {
+            PDFCanvas()
+        } inspector: {
+            VStack(alignment: .leading, spacing: 20) {
+                PDFActionHeader(action: .compress)
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 8)], alignment: .leading, spacing: 8) {
-                ForEach(presets, id: \.0) { preset in
-                    Button {
-                        workspace.pdfCompress.amount = preset.1
-                        workspace.pdfCompress.unit = preset.2
-                    } label: {
-                        Text(preset.0).frame(maxWidth: .infinity)
+                InspectorSection(title: "Make each PDF under") {
+                    HStack(spacing: 8) {
+                        TextField("Size", value: $workspace.pdfCompress.amount, format: numberFormat)
+                            .frame(width: 90)
+                            .multilineTextAlignment(.trailing)
+                            .textFieldStyle(.roundedBorder)
+                        Picker("Unit", selection: $workspace.pdfCompress.unit) {
+                            ForEach(SizeUnit.allCases) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 100)
                     }
-                    .buttonStyle(AppButtonStyle(.bordered))
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 6)], spacing: 6) {
+                        ForEach(presets, id: \.0) { preset in
+                            ChipButton(label: preset.0,
+                                       selected: workspace.pdfCompress.amount == preset.1 && workspace.pdfCompress.unit == preset.2) {
+                                workspace.pdfCompress.amount = preset.1
+                                workspace.pdfCompress.unit = preset.2
+                            }
+                        }
+                    }
                 }
-            }
-            .frame(maxWidth: 420)
 
-            Toggle("Remove metadata", isOn: $workspace.pdfCompress.stripMetadata)
+                Toggle("Remove metadata", isOn: $workspace.pdfCompress.stripMetadata)
 
-            Text("The best quality that fits is tried first, and picture resolution drops only as far as needed. PDFs already under the size are left alone. 1 MB is 1,000,000 bytes.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                InspectorDetails {
+                    Text("The best quality that fits is tried first, and picture resolution drops only as far as needed.")
+                    Text("PDFs already under the size are left alone. 1 MB is 1,000,000 bytes.")
+                }
 
-            if let command = missingPDFToolsCommand() {
-                BrewNote(message: "Install the PDF tools once in Terminal:", command: command)
+                if let command = missingPDFToolsCommand() {
+                    PDFToolsNote(command: command)
+                }
             }
         }
     }
@@ -231,32 +189,25 @@ private struct ToImagesContent: View {
     @EnvironmentObject private var workspace: Workspace
     @ObservedObject var selection: PageSelectionSession
 
-    private let formatColumns = [GridItem(.adaptive(minimum: 84), spacing: 8)]
+    private let formatColumns = [GridItem(.adaptive(minimum: 58), spacing: 6)]
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("PDF to images").font(.title2.weight(.semibold))
-                    Text("Choose the pages, the image format and the resolution.")
-                        .foregroundStyle(.secondary)
-                }
-
+        ActionLayout {
+            ScrollView {
                 pagesSection
+                    .padding(24)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } inspector: {
+            VStack(alignment: .leading, spacing: 20) {
+                PDFActionHeader(action: .toImages)
                 formatSection
                 resolutionSection
-
-                Text("Images are saved next to the original, named like `document_page-001.\(workspace.pdfToImages.resolvedExtension)`. PNG is lossless. The other formats are made with ImageMagick.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
+                InspectorNote("Images are saved next to the original, named like “document_page-001.\(workspace.pdfToImages.resolvedExtension)”. PNG is lossless. The other formats are made with ImageMagick.")
                 if let command = missingPDFToolsCommand(needsQpdf: false) {
-                    BrewNote(message: "Install Ghostscript once in Terminal:", command: command)
+                    PDFToolsNote(command: command, title: "Install Ghostscript once")
                 }
             }
-            .padding(28)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -265,20 +216,22 @@ private struct ToImagesContent: View {
     private var pagesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                Text("Pages").font(.headline)
-                Text("\(selection.totalSelected) of \(selection.totalPages) selected")
-                    .foregroundStyle(selection.totalSelected == 0 ? Color.orange : Color.secondary)
+                Text("\(selection.totalSelected) of \(selection.totalPages) pages selected")
+                    .font(.headline)
+                    .foregroundStyle(selection.totalSelected == 0 ? Color.orange : Color.primary)
                 Spacer(minLength: 0)
+                HStack(spacing: 6) {
+                    Button(selection.allExpanded ? "Hide Pages" : "Show Pages") {
+                        selection.setAllExpanded(!selection.allExpanded)
+                    }
+                    Divider().frame(height: 14)
+                    Button("All") { selection.selectAll() }
+                    Button("None") { selection.selectNone() }
+                    Button("Odd") { selection.selectOdd() }
+                    Button("Even") { selection.selectEven() }
+                }
+                .controlSize(.small)
             }
-
-            HStack(spacing: 8) {
-                Button("All") { selection.selectAll() }
-                Button("None") { selection.selectNone() }
-                Button("Odd") { selection.selectOdd() }
-                Button("Even") { selection.selectEven() }
-            }
-            .buttonStyle(AppButtonStyle(.bordered))
-            .controlSize(.small)
 
             Text("Click a page to turn it on or off, and hold Shift to select a range. Click a file to show its pages.")
                 .font(.caption)
@@ -321,9 +274,8 @@ private struct ToImagesContent: View {
     // MARK: Format and resolution
 
     private var formatSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Image format").font(.headline)
-            LazyVGrid(columns: formatColumns, alignment: .leading, spacing: 8) {
+        InspectorSection(title: "Image format") {
+            LazyVGrid(columns: formatColumns, spacing: 6) {
                 ForEach(workspace.convertChoices, id: \.self) { ext in
                     ChipButton(label: ext.uppercased(),
                                selected: !workspace.pdfToImages.format.useOther && workspace.pdfToImages.format.target == ext) {
@@ -338,37 +290,26 @@ private struct ToImagesContent: View {
             if workspace.pdfToImages.format.useOther {
                 TextField("Extension, e.g. jp2", text: $workspace.pdfToImages.format.otherExtension)
                     .textFieldStyle(.roundedBorder)
-                    .frame(width: 220)
             }
             if ImageFiles.lossyOutputs.contains(workspace.pdfToImages.resolvedExtension) {
-                HStack {
-                    Text("Quality")
-                    WholeNumberSlider(value: $workspace.pdfToImages.format.quality, range: 30...100)
-                        .frame(width: 220)
-                    Text("\(Int(workspace.pdfToImages.format.quality))")
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
+                LabeledSlider(title: "Quality", value: $workspace.pdfToImages.format.quality, range: 30...100,
+                              display: "\(Int(workspace.pdfToImages.format.quality))")
+                    .padding(.top, 6)
             }
         }
-        .frame(maxWidth: 640, alignment: .leading)
     }
 
     private var resolutionSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Resolution").font(.headline)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 8)], alignment: .leading, spacing: 8) {
+        InspectorSection(title: "Resolution") {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 58), spacing: 6)], spacing: 6) {
                 ForEach([72, 150, 200, 300], id: \.self) { dpi in
-                    ChipButton(label: "\(dpi) dpi", selected: Int(workspace.pdfToImages.dpi) == dpi) {
+                    ChipButton(label: "\(dpi)", selected: Int(workspace.pdfToImages.dpi) == dpi) {
                         workspace.pdfToImages.dpi = Double(dpi)
                     }
                 }
             }
-            Text("A higher resolution gives larger, sharper images. 150 dpi suits screens, and 300 dpi suits print.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            InspectorNote("A higher resolution gives larger, sharper images. 150 dpi suits screens, and 300 dpi suits print.")
         }
-        .frame(maxWidth: 640, alignment: .leading)
     }
 }
 
@@ -472,72 +413,82 @@ private struct OrganizeContent: View {
     @ObservedObject var session: MergeSession
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                header
-
-                if session.blocks.count == 1 {
-                    Label("Add more PDFs to merge them, or reorder, remove and duplicate the pages of this one.",
-                          systemImage: "info.circle")
-                        .foregroundStyle(.secondary)
-                }
-
+        ActionLayout {
+            ScrollView {
                 WrapLayout(spacing: PDFCardMetrics.spacing) {
                     ForEach(cells) { cell in
                         view(for: cell)
                     }
                 }
+                .padding(24)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } inspector: {
+            VStack(alignment: .leading, spacing: 20) {
+                PDFActionHeader(action: .organize)
+
+                InspectorSection(title: "The new PDF") {
+                    Text("\(session.totalPages) \(session.totalPages == 1 ? "page" : "pages") from \(session.blocks.count) \(session.blocks.count == 1 ? "file" : "files")")
+                        .font(.title3.weight(.semibold))
+                    HStack(spacing: 8) {
+                        Button(session.allExpanded ? "Hide All Pages" : "Show All Pages") {
+                            session.setAllExpanded(!session.allExpanded)
+                        }
+                        Button("Reset Order") { workspace.resetMergeSession() }
+                    }
+                    .disabled(session.drag != nil)
+                }
+
+                InspectorSection(title: "How to") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        InspectorNote("Drag files and pages into the order you want.", symbol: "hand.draw")
+                        InspectorNote("Click a file to show or hide its pages.", symbol: "rectangle.expand.vertical")
+                        InspectorNote("Hover a page to remove it or add a copy.", symbol: "plus.square.on.square")
+                        InspectorNote("Drop a page on another file to move it there.", symbol: "arrow.turn.down.right")
+                        InspectorNote("Right-click a file or page to move it without dragging.", symbol: "contextualmenu.and.cursorarrow")
+                    }
+                }
+
+                if session.blocks.count == 1 {
+                    InspectorNote("Add more PDFs to merge them, or reorder, remove and duplicate the pages of this one.",
+                                  symbol: "info.circle")
+                }
 
                 if let command = missingPDFToolsCommand(needsGhostscript: false) {
-                    BrewNote(message: "Install qpdf once in Terminal:", command: command)
+                    PDFToolsNote(command: command, title: "Install qpdf once")
                 }
             }
-            .padding(28)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Organize").font(.title2.weight(.semibold))
-                Text("Drag files and pages into the order you want. Click a file to show its pages, hover a page to remove or duplicate it, and drop a page on another file to move it there. Then create the new PDF.")
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            HStack(spacing: 12) {
-                Text("\(session.blocks.count) \(session.blocks.count == 1 ? "file" : "files") · \(session.totalPages) \(session.totalPages == 1 ? "page" : "pages") in the new PDF")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                Button("Reset order") { workspace.resetMergeSession() }
-                    .buttonStyle(AppButtonStyle(.bordered))
-                    .controlSize(.small)
-                    .disabled(session.drag != nil)
-            }
-        }
-    }
-
-    /// Every card in reading order. While something is dragged, a placeholder sits where it would land.
+    /// Every card in reading order. While something is dragged, the dragged card (and, for a file, its pages)
+    /// is taken out and a placeholder stands where it would land, so the number of cards stays the same.
     private var cells: [OrganizeCell] {
-        let landing = session.drag?.landing
-        var result: [OrganizeCell] = []
+        let slot = session.placeholderSlot
+        var draggedBlock: UUID?
+        var draggedPage: UUID?
+        switch session.drag?.item {
+        case .block(let id)?: draggedBlock = id
+        case .page(let id)?: draggedPage = id
+        case nil: break
+        }
 
-        for (blockIndex, block) in session.blocks.enumerated() {
-            if case .block(let index)? = landing, index == blockIndex { result.append(.placeholder) }
+        var result: [OrganizeCell] = []
+        var blockPosition = 0
+        for block in session.blocks where block.id != draggedBlock {
+            if slot == .block(blockPosition) { result.append(.placeholder) }
+            blockPosition += 1
             result.append(.file(block.id))
 
             guard block.isExpanded else { continue }
-            for (pageIndex, page) in block.pages.enumerated() {
-                if case .page(let id, let index)? = landing, id == block.id, index == pageIndex {
-                    result.append(.placeholder)
-                }
+            let pages = block.pages.filter { $0.id != draggedPage }
+            for (pageIndex, page) in pages.enumerated() {
+                if slot == .page(block.id, pageIndex) { result.append(.placeholder) }
                 result.append(.page(block.id, page.id))
             }
-            if case .page(let id, let index)? = landing, id == block.id, index == block.pages.count {
-                result.append(.placeholder)
-            }
+            if slot == .page(block.id, pages.count) { result.append(.placeholder) }
         }
-        if case .block(let index)? = landing, index == session.blocks.count { result.append(.placeholder) }
+        if slot == .block(blockPosition) { result.append(.placeholder) }
         return result
     }
 
@@ -640,7 +591,6 @@ private struct OrganizeFileCard: View {
     let isDropTarget: Bool
 
     private var color: Color { session.color(for: block.colorIndex) }
-    private var isDragged: Bool { session.drag?.item == .block(block.id) }
 
     var body: some View {
         PDFCardChrome(color: color, filled: true, highlighted: isDropTarget) {
@@ -657,15 +607,26 @@ private struct OrganizeFileCard: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .opacity(isDragged ? 0.35 : 1)
         .onTapGesture { session.toggleExpanded(block.id) }
         .onDrag {
-            session.beginDrag(.block(block.id))
+            // Started on the next turn, so the card isn't swapped for the placeholder while the drag begins.
+            let id = block.id
+            DispatchQueue.main.async { session.beginDrag(.block(id)) }
             return NSItemProvider(object: block.id.uuidString as NSString)
         } preview: {
             DragPreview(url: block.url, pageIndex: 0, color: color)
         }
         .onDrop(of: [.text], delegate: OrganizeDrop(kind: .block(block.id), session: session))
+        .contextMenu {
+            Button(block.isExpanded ? "Hide Pages" : "Show Pages") { session.toggleExpanded(block.id) }
+            Divider()
+            Button("Move File Earlier") { session.moveBlock(block.id, by: -1) }
+                .disabled(!session.canMoveBlock(block.id, by: -1))
+            Button("Move File Later") { session.moveBlock(block.id, by: 1) }
+                .disabled(!session.canMoveBlock(block.id, by: 1))
+        }
+        .accessibilityAction(named: "Move earlier") { session.moveBlock(block.id, by: -1) }
+        .accessibilityAction(named: "Move later") { session.moveBlock(block.id, by: 1) }
         .pointerCursor()
         .help(block.isExpanded ? "Hide the pages. Drag to move this file." : "Show the pages. Drag to move this file.")
         .accessibilityElement(children: .combine)
@@ -684,7 +645,6 @@ private struct OrganizePageCard: View {
     @State private var isHovering = false
 
     private var color: Color { session.originColor(of: page, in: block) }
-    private var isDragged: Bool { session.drag?.item == .page(page.id) }
 
     var body: some View {
         PDFCardChrome(color: color) {
@@ -700,8 +660,8 @@ private struct OrganizePageCard: View {
                         }
                     }
                     .frame(maxWidth: .infinity)
-                    .opacity(isHovering && !isDragged ? 1 : 0)
-                    .allowsHitTesting(isHovering && !isDragged)
+                    .opacity(isHovering && session.drag == nil ? 1 : 0)
+                    .allowsHitTesting(isHovering && session.drag == nil)
                     .animation(.easeOut(duration: 0.12), value: isHovering)
                 }
                 Text(page.title)
@@ -715,19 +675,36 @@ private struct OrganizePageCard: View {
                     .truncationMode(.middle)
             }
         }
-        .opacity(isDragged ? 0.35 : 1)
         .onHover { isHovering = $0 }
         .onDrag {
-            session.beginDrag(.page(page.id))
+            // Started on the next turn, so the card isn't swapped for the placeholder while the drag begins.
+            let id = page.id
+            DispatchQueue.main.async { session.beginDrag(.page(id)) }
             return NSItemProvider(object: page.id.uuidString as NSString)
         } preview: {
             DragPreview(url: page.source, pageIndex: page.pageIndex, color: color)
         }
         .onDrop(of: [.text], delegate: OrganizeDrop(kind: .page(page.id), session: session))
         .contextMenu {
-            Button("Add a copy of this page") { session.duplicatePage(page.id) }
-            Button("Remove this page", role: .destructive) { session.removePage(page.id) }
+            Button("Move Page Earlier") { session.movePage(page.id, by: -1) }
+                .disabled(!session.canMovePage(page.id, by: -1))
+            Button("Move Page Later") { session.movePage(page.id, by: 1) }
+                .disabled(!session.canMovePage(page.id, by: 1))
+            if session.blocks.count > 1 {
+                Menu("Move to End of") {
+                    ForEach(session.blocks.filter { $0.id != block.id }) { other in
+                        Button(other.url.lastPathComponent) { session.movePage(page.id, toEndOf: other.id) }
+                    }
+                }
+            }
+            Divider()
+            Button("Add a Copy of This Page") { session.duplicatePage(page.id) }
+            Button("Remove This Page", role: .destructive) { session.removePage(page.id) }
         }
+        .accessibilityAction(named: "Move earlier") { session.movePage(page.id, by: -1) }
+        .accessibilityAction(named: "Move later") { session.movePage(page.id, by: 1) }
+        .accessibilityAction(named: "Add a copy") { session.duplicatePage(page.id) }
+        .accessibilityAction(named: "Remove") { session.removePage(page.id) }
         .pointerCursor()
         .help("Drag to move this page")
         .accessibilityLabel("\(page.title) of \(page.source.lastPathComponent)")

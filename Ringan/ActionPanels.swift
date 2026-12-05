@@ -20,15 +20,16 @@ struct ImageMainPanel: View {
 
     var body: some View {
         if let action = workspace.action {
-            VStack(spacing: 0) {
-                ActionTabs(current: action)
-                Divider()
-                panel(for: action)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            }
+            panel(for: action)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
-            ActionGrid()
+            ActionStartView<ImageAction>(heading: startHeading) { workspace.choose($0) }
         }
+    }
+
+    private var startHeading: String {
+        let count = workspace.imageCount
+        return count == 1 ? "What would you like to do with this image?" : "What would you like to do with \(count) images?"
     }
 
     @ViewBuilder
@@ -47,117 +48,12 @@ struct ImageMainPanel: View {
     }
 }
 
-/// Shown right after the drop.
-private struct ActionGrid: View {
-    @EnvironmentObject private var workspace: Workspace
-    private let columns = [GridItem(.adaptive(minimum: 250), spacing: 14)]
+/// The inspector header for an image action.
+struct ImageActionHeader: View {
+    let action: ImageAction
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("What do you want to do?")
-                    .font(.title.weight(.semibold))
-                UniformCardGrid(columns: columns, spacing: 14) {
-                    ForEach(ImageAction.allCases) { action in
-                        Button {
-                            workspace.choose(action)
-                        } label: {
-                            HStack(alignment: .top, spacing: 14) {
-                                Image(systemName: action.symbol)
-                                    .font(.title)
-                                    .frame(width: 36)
-                                    .foregroundStyle(Color.accentColor)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(action.title).font(.headline)
-                                    Text(action.subtitle)
-                                        .font(.callout)
-                                        .foregroundStyle(.secondary)
-                                        .multilineTextAlignment(.leading)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                                Spacer(minLength: 0)
-                            }
-                            .padding(16)
-                            .frame(maxWidth: .infinity, alignment: .topLeading)
-                            .uniformCardHeight(minimum: 100)
-                            .background(Color(nsColor: .controlBackgroundColor))
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
-                            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.primary.opacity(0.08)))
-                            .contentShape(RoundedRectangle(cornerRadius: 14))
-                        }
-                        .buttonStyle(AppButtonStyle(.card))
-                    }
-                }
-            }
-            .padding(28)
-        }
-    }
-}
-
-private struct ActionTabs: View {
-    let current: ImageAction
-    @EnvironmentObject private var workspace: Workspace
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(ImageAction.allCases) { action in
-                    ChipButton(label: action.title, symbol: action.symbol, selected: action == current) {
-                        workspace.choose(action)
-                    }
-                    .disabled(workspace.isRunning || workspace.hasPendingResults)
-                }
-            }
-            .padding(12)
-        }
-    }
-}
-
-// MARK: - Shared small views
-
-struct ChipButton: View {
-    let label: String
-    var symbol: String? = nil
-    let selected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        if selected {
-            Button(action: action) { content }
-                .buttonStyle(AppButtonStyle(.prominent))
-        } else {
-            Button(action: action) { content }
-                .buttonStyle(AppButtonStyle(.bordered))
-        }
-    }
-
-    private var content: some View {
-        HStack(spacing: 6) {
-            if let symbol { Image(systemName: symbol) }
-            Text(label).lineLimit(1)
-        }
-        .frame(maxWidth: .infinity)
-    }
-}
-
-struct PanelContainer<Content: View>: View {
-    let title: String
-    let subtitle: String
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.title2.weight(.semibold))
-                    Text(subtitle).foregroundStyle(.secondary)
-                }
-                content
-            }
-            .padding(28)
-            .frame(maxWidth: 640, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
+        InspectorHeader(symbol: action.symbol, title: action.title, subtitle: action.subtitle, tint: action.tint)
     }
 }
 
@@ -174,63 +70,54 @@ struct CompressPanel: View {
     ]
 
     var body: some View {
-        PanelContainer(title: "Compress to a target size",
-                       subtitle: "Each image is re-encoded at the best quality that fits under the size you choose.") {
-            HStack(spacing: 10) {
-                Text("Make each image under")
-                TextField("", value: $workspace.compress.amount, format: integerFormat)
-                    .frame(width: 90)
-                    .multilineTextAlignment(.trailing)
-                    .textFieldStyle(.roundedBorder)
-                Picker("", selection: $workspace.compress.unit) {
-                    ForEach(SizeUnit.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 110)
-            }
+        ActionLayout {
+            ImageCanvas()
+        } inspector: {
+            VStack(alignment: .leading, spacing: 20) {
+                ImageActionHeader(action: .compress)
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 8)], alignment: .leading, spacing: 8) {
-                ForEach(presets, id: \.0) { preset in
-                    Button {
-                        workspace.compress.amount = preset.1
-                        workspace.compress.unit = preset.2
-                    } label: {
-                        Text(preset.0).frame(maxWidth: .infinity)
+                InspectorSection(title: "Make each image under") {
+                    HStack(spacing: 8) {
+                        TextField("Size", value: $workspace.compress.amount, format: integerFormat)
+                            .multilineTextAlignment(.trailing)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 90)
+                        Picker("Unit", selection: $workspace.compress.unit) {
+                            ForEach(SizeUnit.allCases) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 100)
                     }
-                    .buttonStyle(AppButtonStyle(.bordered))
-                }
-            }
-            .frame(maxWidth: 420)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Save as").font(.headline)
-                Picker("", selection: $workspace.compress.format) {
-                    ForEach(CompressFormat.allCases.filter { $0 != .webp || workspace.canWriteWebP }) {
-                        Text($0.rawValue).tag($0)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 6)], spacing: 6) {
+                        ForEach(presets, id: \.0) { preset in
+                            ChipButton(label: preset.0,
+                                       selected: workspace.compress.amount == preset.1 && workspace.compress.unit == preset.2) {
+                                workspace.compress.amount = preset.1
+                                workspace.compress.unit = preset.2
+                            }
+                        }
                     }
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(maxWidth: 380)
-                Text("HEIC, TIFF and BMP files can't stay in their format here, so they're saved as JPG.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
 
-            Toggle("Remove metadata (saves a few KB)", isOn: $workspace.compress.stripMetadata)
+                InspectorSection(title: "Save as") {
+                    Picker("Save as", selection: $workspace.compress.format) {
+                        ForEach(CompressFormat.allCases.filter { $0 != .webp || workspace.canWriteWebP }) {
+                            Text($0.rawValue).tag($0)
+                        }
+                    }
+                    .pickerStyle(.radioGroup)
+                    .labelsHidden()
+                    InspectorNote("HEIC, TIFF and BMP can't keep their format here, so they're saved as JPG.")
+                }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("How it works").font(.headline)
-                Text("""
-                It tries high quality first. If the file is still too big, it shrinks the dimensions only as much \
-                as needed, then raises the quality back up. PNG is lossless, so it reduces colors, then dimensions. \
-                Files already under the target are left alone. KB means 1,000 bytes, so the result also fits \
-                sites that count 1,024.
-                """)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                Toggle("Remove metadata (saves a few KB)", isOn: $workspace.compress.stripMetadata)
+
+                InspectorDetails {
+                    Text("It tries high quality first. If the file is still too big, it shrinks the dimensions only as much as needed, then raises the quality back up.")
+                    Text("PNG is lossless, so it reduces colors first, then dimensions. Files already under the target are left alone.")
+                    Text("KB means 1,000 bytes, so the result also fits sites that count 1,024.")
+                }
             }
         }
     }
@@ -240,57 +127,48 @@ struct CompressPanel: View {
 
 struct ConvertPanel: View {
     @EnvironmentObject private var workspace: Workspace
-    private let columns = [GridItem(.adaptive(minimum: 84), spacing: 8)]
+    private let columns = [GridItem(.adaptive(minimum: 58), spacing: 6)]
 
     private var lossy: Bool {
         ImageFiles.lossyOutputs.contains(workspace.convert.resolvedExtension)
     }
 
     var body: some View {
-        PanelContainer(title: "Convert to another format",
-                       subtitle: "Pick the format every image should be saved as.") {
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
-                ForEach(workspace.convertChoices, id: \.self) { ext in
-                    ChipButton(label: ext.uppercased(),
-                               selected: !workspace.convert.useOther && workspace.convert.target == ext) {
-                        workspace.convert.target = ext
-                        workspace.convert.useOther = false
+        ActionLayout {
+            ImageCanvas()
+        } inspector: {
+            VStack(alignment: .leading, spacing: 20) {
+                ImageActionHeader(action: .convert)
+
+                InspectorSection(title: "Format") {
+                    LazyVGrid(columns: columns, spacing: 6) {
+                        ForEach(workspace.convertChoices, id: \.self) { ext in
+                            ChipButton(label: ext.uppercased(),
+                                       selected: !workspace.convert.useOther && workspace.convert.target == ext) {
+                                workspace.convert.target = ext
+                                workspace.convert.useOther = false
+                            }
+                        }
+                        ChipButton(label: "Other…", selected: workspace.convert.useOther) {
+                            workspace.convert.useOther = true
+                        }
+                    }
+                    if workspace.convert.useOther {
+                        TextField("Extension, e.g. jp2", text: $workspace.convert.otherExtension)
+                            .textFieldStyle(.roundedBorder)
+                        InspectorNote("Any image format your ImageMagick can write. Documents (PDF, PS, HTML…) aren't allowed.")
                     }
                 }
-                ChipButton(label: "Other…", selected: workspace.convert.useOther) {
-                    workspace.convert.useOther = true
-                }
-            }
 
-            if workspace.convert.useOther {
-                VStack(alignment: .leading, spacing: 4) {
-                    TextField("Extension, e.g. jp2", text: $workspace.convert.otherExtension)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 220)
-                    Text("Any image format your ImageMagick can write. Documents (PDF, PS, HTML…) aren't allowed.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                if lossy {
+                    LabeledSlider(title: "Quality", value: $workspace.convert.quality, range: 30...100,
+                                  display: "\(Int(workspace.convert.quality))", low: "Smaller file", high: "Best quality")
                 }
-            }
 
-            if lossy {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text("Quality").font(.headline)
-                        Spacer()
-                        Text("\(Int(workspace.convert.quality))")
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
-                    WholeNumberSlider(value: $workspace.convert.quality, range: 30...100)
-                        .frame(maxWidth: 380)
+                if ImageFiles.noAlphaOutputs.contains(workspace.convert.resolvedExtension) {
+                    InspectorNote("This format has no transparency, so transparent areas are filled with white.",
+                                  symbol: "info.circle")
                 }
-            }
-
-            if ImageFiles.noAlphaOutputs.contains(workspace.convert.resolvedExtension) {
-                Text("This format has no transparency, so transparent areas are filled with white.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -302,49 +180,88 @@ struct ResizePanel: View {
     @EnvironmentObject private var workspace: Workspace
 
     var body: some View {
-        PanelContainer(title: "Resize",
-                       subtitle: "Set exact pixels or scale by percent. HEIC files are saved as JPG.") {
-            Picker("", selection: $workspace.resize.mode) {
-                ForEach(ResizeMode.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(width: 240)
+        ActionLayout {
+            ImageCanvas()
+        } inspector: {
+            VStack(alignment: .leading, spacing: 20) {
+                ImageActionHeader(action: .resize)
 
-            if workspace.resize.mode == .pixels {
-                HStack(spacing: 12) {
-                    labeledField("Width (px)", value: $workspace.resize.width)
-                    labeledField("Height (px)", value: $workspace.resize.height)
+                Picker("Mode", selection: $workspace.resize.mode) {
+                    ForEach(ResizeMode.allCases) { Text($0.rawValue).tag($0) }
                 }
-                Text("Leave one side at 0 to size by the other side.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Toggle("Keep aspect ratio", isOn: $workspace.resize.keepAspect)
-                if workspace.resize.keepAspect || workspace.resize.width == 0 || workspace.resize.height == 0 {
-                    Toggle("Only shrink larger images (never enlarge)", isOn: $workspace.resize.shrinkOnly)
-                }
-            } else {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text("Scale").font(.headline)
-                        Spacer()
-                        Text("\(Int(workspace.resize.percent))%")
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                .pickerStyle(.segmented)
+                .labelsHidden()
+
+                if workspace.resize.mode == .pixels {
+                    InspectorSection(title: "Size") {
+                        HStack(alignment: .bottom, spacing: 8) {
+                            labeledField("Width", value: $workspace.resize.width)
+                            Text("×").foregroundStyle(.secondary).padding(.bottom, 4)
+                            labeledField("Height", value: $workspace.resize.height)
+                            Text("px").foregroundStyle(.secondary).padding(.bottom, 4)
+                        }
+                        InspectorNote("Leave one side at 0 to size by the other side.")
                     }
-                    WholeNumberSlider(value: $workspace.resize.percent, range: 1...200)
-                        .frame(maxWidth: 380)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Toggle("Keep aspect ratio", isOn: $workspace.resize.keepAspect)
+                        if workspace.resize.keepAspect || workspace.resize.width == 0 || workspace.resize.height == 0 {
+                            Toggle("Only shrink larger images", isOn: $workspace.resize.shrinkOnly)
+                        }
+                    }
+                } else {
+                    LabeledSlider(title: "Scale", value: $workspace.resize.percent, range: 1...200,
+                                  display: "\(Int(workspace.resize.percent))%")
+                    HStack(spacing: 6) {
+                        ForEach([25.0, 50, 75, 150], id: \.self) { value in
+                            ChipButton(label: "\(Int(value))%", selected: workspace.resize.percent == value) {
+                                workspace.resize.percent = value
+                            }
+                        }
+                    }
                 }
+
+                if let size = workspace.selectedItem?.pixelSize, let result = resultSize(for: size) {
+                    InspectorNote("Selected image: \(Int(size.width)) × \(Int(size.height)) → about \(Int(result.width)) × \(Int(result.height)) px",
+                                  symbol: "arrow.up.left.and.arrow.down.right")
+                }
+                InspectorNote("HEIC files are saved as JPG.")
             }
         }
     }
 
+    /// The size the selected image will come out at, for the note under the settings.
+    private func resultSize(for size: CGSize) -> CGSize? {
+        let s = workspace.resize
+        if s.mode == .percent {
+            let factor = max(1, s.percent) / 100
+            return CGSize(width: (size.width * factor).rounded(), height: (size.height * factor).rounded())
+        }
+        let w = max(0, s.width)
+        let h = max(0, s.height)
+        guard w > 0 || h > 0 else { return nil }
+        var target: CGSize
+        if w > 0 && h > 0 && !s.keepAspect {
+            target = CGSize(width: w, height: h)
+        } else {
+            let scale: Double
+            if w > 0 && h > 0 { scale = min(w / size.width, h / size.height) }
+            else if w > 0 { scale = w / size.width }
+            else { scale = h / size.height }
+            target = CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
+        }
+        if s.shrinkOnly && (s.keepAspect || w == 0 || h == 0) && (target.width > size.width || target.height > size.height) {
+            target = size
+        }
+        return target
+    }
+
     private func labeledField(_ label: String, value: Binding<Double>) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             Text(label).font(.caption).foregroundStyle(.secondary)
-            TextField("", value: value, format: integerFormat)
+            TextField(label, value: value, format: integerFormat)
                 .textFieldStyle(.roundedBorder)
-                .frame(width: 120)
+                .multilineTextAlignment(.trailing)
+                .frame(width: 84)
         }
     }
 }
@@ -353,191 +270,31 @@ struct ResizePanel: View {
 
 struct MetadataPanel: View {
     var body: some View {
-        PanelContainer(title: "Remove metadata",
-                       subtitle: "Strips EXIF, GPS location, camera details and other embedded data.") {
-            VStack(alignment: .leading, spacing: 10) {
-                Label("The photo is rotated upright first, so it doesn't end up sideways.", systemImage: "checkmark.circle")
-                Label("The embedded color profile is removed too, so colors on wide-gamut photos can shift slightly.",
-                      systemImage: "exclamationmark.triangle")
-                Label("JPEGs are re-encoded, which is a small quality loss. HEIC files are saved as JPG.",
-                      systemImage: "exclamationmark.triangle")
-            }
-            .foregroundStyle(.secondary)
-        }
-    }
-}
-
-// MARK: - Bottom bar: Run, then copy or save
-
-/// Before the action runs, this bar only has the Run button. Once the results are ready it offers
-/// "Copy to clipboard" and "Save" (next to the originals, unless another folder is chosen).
-/// Uses one row when there is room, and two rows when the window is narrow.
-struct RunBar: View {
-    @EnvironmentObject private var app: AppState
-    @EnvironmentObject private var workspace: Workspace
-    @EnvironmentObject private var backgroundModel: BackgroundModelStore
-    @State private var showCommand = false
-
-    private var runLabel: String { workspace.runLabel }
-
-    private var canRun: Bool {
-        workspace.hasAction && workspace.runCount > 0 && !workspace.isRunning && workspace.toolsReady
-            && workspace.hasWorkToDo && backgroundModelReady
-    }
-
-    /// Remove background only runs once its optional model is installed (and not in the middle of installing).
-    private var backgroundModelReady: Bool {
-        guard workspace.activeKind == .image, workspace.action == .removeBackground else { return true }
-        return backgroundModel.isInstalled && !backgroundModel.isBusy
-    }
-
-    var body: some View {
-        Group {
-            if workspace.hasPendingResults {
-                resultsBar
-            } else {
-                runBar
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-    }
-
-    /// Before the action runs: just the Run button, plus the helpers that belong to it.
-    private var runBar: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                extraButtons
-                Spacer(minLength: 8)
-                runButton(minWidth: 170)
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                extraButtons
-                HStack(spacing: 8) {
-                    Spacer(minLength: 4)
-                    runButton(minWidth: 140)
-                }
-            }
-        }
-    }
-
-    /// After the action ran: copy the results, or save them to the destination.
-    private var resultsBar: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                saveToInfo(maxWidth: 240)
-                folderButtons
-                Spacer(minLength: 8)
-                discardButton
-                copyButton
-                saveButton(minWidth: 90)
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    saveToInfo(maxWidth: .infinity)
-                    folderButtons
-                }
-                HStack(spacing: 8) {
-                    discardButton
-                    Spacer(minLength: 4)
-                    copyButton
-                    saveButton(minWidth: 60)
-                }
-            }
-        }
-    }
-
-    private var copyButton: some View {
-        Button {
-            workspace.copyResultsToClipboard()
-        } label: {
-            Label("Copy to clipboard", systemImage: "doc.on.doc")
-        }
-        .controlSize(.large)
-        .help("Copy the result, so you can paste it into another app")
-    }
-
-    private func saveButton(minWidth: CGFloat) -> some View {
-        Button {
-            workspace.saveResults()
-        } label: {
-            Text("Save").frame(minWidth: minWidth)
-        }
-        .buttonStyle(AppButtonStyle(.prominent))
-        .controlSize(.large)
-        .keyboardShortcut(.defaultAction)
-        .help(workspace.outputFolder == nil
-              ? "Save next to the original files"
-              : "Save to the chosen folder")
-    }
-
-    private var discardButton: some View {
-        Button("Discard") { workspace.discardResults() }
-            .help("Throw the result away and go back, for example to change a setting")
-    }
-
-    private func saveToInfo(maxWidth: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Save to").font(.caption).foregroundStyle(.secondary)
-            Text(workspace.outputFolder?.path
-                 ?? (workspace.hasTemporaryOriginals ? "Next to the originals (pasted pictures: Downloads)"
-                                                     : "Next to the originals"))
-                .lineLimit(1)
-                .truncationMode(.middle)
-        }
-        .frame(maxWidth: maxWidth, alignment: .leading)
-    }
-
-    private var folderButtons: some View {
-        HStack(spacing: 8) {
-            Button("Choose…") { workspace.chooseOutputFolder() }
-                .disabled(workspace.isRunning)
-            if workspace.outputFolder != nil {
-                Button("Reset") { workspace.outputFolder = nil }
-                    .disabled(workspace.isRunning)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var extraButtons: some View {
-        HStack(spacing: 8) {
-            if !workspace.commandPreview.isEmpty {
-                Button("Show command") { showCommand.toggle() }
-                    .popover(isPresented: $showCommand) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Command for the selected image").font(.caption).foregroundStyle(.secondary)
-                            Text(workspace.commandPreview)
-                                .font(.system(.callout, design: .monospaced))
-                                .textSelection(.enabled)
-                        }
-                        .padding(14)
-                        .frame(width: 460, alignment: .leading)
+        ActionLayout {
+            ImageCanvas()
+        } inspector: {
+            VStack(alignment: .leading, spacing: 20) {
+                ImageActionHeader(action: .metadata)
+                InspectorSection(title: "What's removed") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("Camera, lens and settings", systemImage: "camera")
+                        Label("GPS location", systemImage: "location")
+                        Label("Dates, comments and other embedded data", systemImage: "text.alignleft")
                     }
-            }
-            if workspace.hasResults {
-                Button("Show in Finder") { workspace.revealResults() }
-                Button("Continue with results") { workspace.continueWithResults() }
-                    .help("Replace the list with the results, so you can edit them further")
-            }
-            if workspace.isRunning && workspace.activeKind == .video {
-                Button("Cancel") { workspace.cancel() }
+                    .font(.callout)
+                }
+                InspectorSection(title: "Good to know") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        InspectorNote("The photo is turned upright first, so it doesn't end up sideways.",
+                                      symbol: "checkmark.circle")
+                        InspectorNote("The color profile is removed too, so colors on wide-gamut photos can shift slightly.",
+                                      symbol: "exclamationmark.triangle")
+                        InspectorNote("JPEGs are re-encoded, which is a small quality loss. HEIC files are saved as JPG.",
+                                      symbol: "exclamationmark.triangle")
+                    }
+                }
             }
         }
-    }
-
-    private func runButton(minWidth: CGFloat) -> some View {
-        Button {
-            Task { await workspace.run() }
-        } label: {
-            Text(runLabel).frame(minWidth: minWidth)
-        }
-        .buttonStyle(AppButtonStyle(.prominent))
-        .controlSize(.large)
-        .keyboardShortcut(.defaultAction)
-        .disabled(!canRun)
     }
 }
 
@@ -559,10 +316,9 @@ struct OptimizeOptionsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Strength").font(.headline)
-                Picker("", selection: $settings.level) {
+        VStack(alignment: .leading, spacing: 16) {
+            InspectorSection(title: "Strength") {
+                Picker("Strength", selection: $settings.level) {
                     ForEach(OptimizeLevel.allCases) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
@@ -572,24 +328,22 @@ struct OptimizeOptionsView: View {
                 if settings.level == .custom {
                     HStack {
                         WholeNumberSlider(value: customFactor, range: 5...100)
-                            .frame(width: 260)
+                            .accessibilityLabel("Custom strength")
                         Text("\(settings.factor)")
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
+                            .frame(width: 30, alignment: .trailing)
                     }
-                    Text("5 keeps the most quality, 100 makes the smallest files. Balanced is 30 and Aggressive is 64.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    .frame(maxWidth: 340)
+                    InspectorNote("5 keeps the most quality, 100 makes the smallest files. Balanced is 30 and Aggressive is 64.")
                 }
-
-                Text(summary)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                InspectorNote(summary)
             }
 
-            Toggle("Remove metadata (keeps the photo upright and its color profile)", isOn: $settings.stripMetadata)
-            Toggle("Convert HEIC, TIFF and BMP to JPG", isOn: $settings.convertIncompatible)
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle("Remove metadata (keeps the photo upright and its color profile)", isOn: $settings.stripMetadata)
+                Toggle("Convert HEIC, TIFF and BMP to JPG", isOn: $settings.convertIncompatible)
+            }
         }
     }
 }
@@ -598,22 +352,25 @@ struct OptimizePanel: View {
     @EnvironmentObject private var workspace: Workspace
 
     var body: some View {
-        PanelContainer(title: "Smart optimize",
-                       subtitle: "Makes files smaller without resizing them, using the open-source tools jpegoptim and pngquant.") {
-            OptimizeOptionsView(settings: $workspace.optimize)
+        ActionLayout {
+            ImageCanvas()
+        } inspector: {
+            VStack(alignment: .leading, spacing: 20) {
+                ImageActionHeader(action: .optimize)
+                OptimizeOptionsView(settings: $workspace.optimize)
 
-            if ExternalTool.jpegoptim == nil || ExternalTool.pngquant == nil {
-                Label("Install the optimizers once in Terminal:  brew install jpegoptim pngquant",
-                      systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout)
-                    .foregroundStyle(.orange)
-                    .textSelection(.enabled)
+                if ExternalTool.jpegoptim == nil || ExternalTool.pngquant == nil {
+                    CalloutBanner(symbol: "exclamationmark.triangle.fill",
+                                  title: "Install the optimizers once",
+                                  message: "Smart optimize uses the free tools jpegoptim and pngquant. Run this in Terminal:",
+                                  command: "brew install jpegoptim pngquant")
+                }
+
+                InspectorDetails(title: "Good to know") {
+                    Text("Uses the open-source tools jpegoptim and pngquant. WebP is left alone because it's already efficient.")
+                    Text("Compare with Compress to size, which hits an exact KB target and may shrink the dimensions to do it.")
+                }
             }
-
-            Text("WebP is left alone because it's already efficient. Compare with “Compress to size”, which hits an exact KB target and may shrink the dimensions to do it.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

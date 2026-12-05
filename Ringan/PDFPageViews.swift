@@ -243,7 +243,7 @@ struct BrewNote: View {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(command, forType: .string)
             }
-            .buttonStyle(AppButtonStyle(.bordered))
+            .buttonStyle(.bordered)
             .controlSize(.small)
         }
         .font(.callout)

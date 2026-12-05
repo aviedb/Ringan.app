@@ -10,44 +10,18 @@ struct CropPanel: View {
     var body: some View {
         if let item = workspace.selectedItem {
             if let size = item.pixelSize {
-                GeometryReader { geometry in
-                    if geometry.size.width >= 740 {
-                        // Wide: editor on the left, controls on the right.
-                        HStack(spacing: 0) {
-                            editor(item: item, size: size)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            Divider()
-                            ScrollView {
-                                controls(item: item, size: size)
-                            }
-                            .frame(width: 270)
-                        }
-                    } else {
-                        // Narrow: editor on top, controls below, and the whole thing scrolls.
-                        ScrollView {
-                            VStack(spacing: 0) {
-                                editor(item: item, size: size)
-                                    .frame(height: max(240, min(geometry.size.height * 0.7, 480)))
-                                Divider()
-                                controls(item: item, size: size)
-                            }
-                        }
-                    }
+                ActionLayout {
+                    editor(item: item, size: size)
+                        .padding(12)
+                } inspector: {
+                    controls(item: item, size: size)
                 }
             } else {
-                loading("Reading image size…")
+                EmptyStateView(symbol: "crop", title: "Reading image size…", spinner: true)
             }
         } else {
-            loading("Select an image in the list to crop it.", spinner: false)
+            EmptyStateView(symbol: "crop", title: "Select an image in the list to crop it")
         }
-    }
-
-    private func loading(_ text: String, spinner: Bool = true) -> some View {
-        VStack(spacing: 10) {
-            if spinner { ProgressView() }
-            Text(text).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: Editor
@@ -65,7 +39,7 @@ struct CropPanel: View {
             .id(item.id)
             .disabled(workspace.isRunning)
         } else {
-            loading("Loading preview…")
+            EmptyStateView(symbol: "crop", title: "Loading preview…", spinner: true)
         }
     }
 
@@ -80,78 +54,85 @@ struct CropPanel: View {
                 workspace.applyRatioChange()
             })
 
-        return VStack(alignment: .leading, spacing: 16) {
-                Text(item.name)
-                    .font(.headline)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+        return VStack(alignment: .leading, spacing: 20) {
+            ImageActionHeader(action: .crop)
 
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Aspect ratio").font(.subheadline.weight(.semibold))
-                    LazyVGrid(columns: ratioColumns, spacing: 6) {
-                        ForEach(CropRatioKind.allCases) { kind in
-                            ChipButton(label: kind.rawValue, selected: kindBinding.wrappedValue == kind) {
-                                kindBinding.wrappedValue = kind
-                            }
-                        }
-                    }
-
-                    if workspace.cropSettings.kind == .custom {
-                        HStack(spacing: 6) {
-                            TextField("W", value: customBinding(\.customWidth), format: .number)
-                                .textFieldStyle(.roundedBorder)
-                                .frame(width: 70)
-                            Text(":")
-                            TextField("H", value: customBinding(\.customHeight), format: .number)
-                                .textFieldStyle(.roundedBorder)
-                                .frame(width: 70)
-                        }
-                    }
-
-                    if workspace.cropSettings.kind != .free {
-                        Button {
-                            workspace.swapCropOrientation()
-                        } label: {
-                            Label("Swap landscape / portrait", systemImage: "arrow.left.arrow.right")
+            InspectorSection(title: "Aspect ratio") {
+                LazyVGrid(columns: ratioColumns, spacing: 6) {
+                    ForEach(CropRatioKind.allCases) { kind in
+                        ChipButton(label: kind.rawValue, selected: kindBinding.wrappedValue == kind) {
+                            kindBinding.wrappedValue = kind
                         }
                     }
                 }
 
-                Divider()
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Selection").font(.subheadline.weight(.semibold))
-                    if let rect {
-                        Text("\(Int(rect.width.rounded())) × \(Int(rect.height.rounded())) px")
-                            .font(.title3.monospacedDigit())
-                        Text("from (\(Int(rect.minX.rounded())), \(Int(rect.minY.rounded()))) of \(Int(size.width)) × \(Int(size.height))")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                        if let image = workspace.cropPreview {
-                            CropResultPreview(image: image, pixelSize: size, rect: rect)
-                        }
-                    } else {
-                        Text("No crop yet. Drag on the image to draw one, or pick a ratio.")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
+                if workspace.cropSettings.kind == .custom {
+                    HStack(spacing: 6) {
+                        TextField("Width", value: customBinding(\.customWidth), format: .number)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 70)
+                        Text(":")
+                        TextField("Height", value: customBinding(\.customHeight), format: .number)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 70)
                     }
                 }
 
+                if workspace.cropSettings.kind != .free {
+                    Button {
+                        workspace.swapCropOrientation()
+                    } label: {
+                        Label("Swap landscape / portrait", systemImage: "arrow.left.arrow.right")
+                    }
+                }
+            }
+
+            InspectorSection(title: "Trim to content") {
+                InspectorNote("Crops away the plain or transparent border, so the object reaches the edges.",
+                              symbol: "viewfinder")
+                HStack {
+                    Button {
+                        workspace.trimCropToContent()
+                    } label: {
+                        Label("Trim to Content", systemImage: "crop")
+                    }
+                    if workspace.items.filter({ $0.kind == .image }).count > 1 {
+                        Button("Trim All Images") { workspace.trimCropToContent(allImages: true) }
+                    }
+                    if workspace.isTrimmingCrop {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+                .disabled(workspace.isRunning || workspace.isTrimmingCrop || workspace.app.runner == nil)
+            }
+
+            InspectorSection(title: "Selection") {
+                if let rect {
+                    Text("\(Int(rect.width.rounded())) × \(Int(rect.height.rounded())) px")
+                        .font(.title3.weight(.semibold).monospacedDigit())
+                    Text("from (\(Int(rect.minX.rounded())), \(Int(rect.minY.rounded()))) of \(Int(size.width)) × \(Int(size.height))")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    if let image = workspace.cropPreview {
+                        CropResultPreview(image: image, pixelSize: size, rect: rect)
+                    }
+                } else {
+                    InspectorNote("No crop yet. Drag on the picture to draw one, or pick a ratio.")
+                }
                 HStack {
                     Button("Reset") { workspace.resetCrop() }
                         .disabled(rect == nil)
                     if workspace.items.count > 1 {
-                        Button("Apply to all images") { workspace.applyCropToAll() }
+                        Button("Apply to All Images") { workspace.applyCropToAll() }
                             .disabled(rect == nil)
                     }
                 }
-                if workspace.items.count > 1 {
-                    Text("Images without a crop are skipped. “Apply to all” uses the same proportions on every image.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
             }
-            .padding(16)
+
+            if workspace.items.count > 1 {
+                InspectorNote("Images without a crop are skipped. “Apply to All” uses the same proportions on every image.")
+            }
+        }
     }
 
     private func customBinding(_ keyPath: WritableKeyPath<CropSettings, Double>) -> Binding<Double> {

@@ -28,10 +28,13 @@ nonisolated enum BackgroundRemovalError: LocalizedError {
 
 /// On-device background removal with the withoutBG Open Weights Core ML model (`wbgnet_oss`, fp32).
 ///
-/// This is a port of `CoreMLProcessor` from withoutbg-mac v1.0, and it must give the same results:
+/// The model step is a port of `CoreMLProcessor` from withoutbg-mac v1.0, and it must give the same matte:
 /// letterbox to 1024×1024 (top-left, black padding) → NCHW float32 tensor in [0, 1] → model →
-/// alpha (1×1×1024×1024) → crop the valid region → resize to the source size → use as the alpha channel.
-/// Do not change the constants or the steps below, or the results will no longer match withoutbg-mac.
+/// alpha (1×1×1024×1024) → crop the valid region. Do not change the constants or those steps.
+/// One difference: the picture is turned upright first (EXIF orientation), so phone photos don't come out sideways.
+///
+/// Everything after the matte (edges, background, trim) is `MatteRefiner`, and mattes are kept in `MatteCache`,
+/// so changing a setting never runs the model again.
 ///
 /// The model is not part of the app. It is downloaded once (see `BackgroundModelStore`) and loaded from
 /// Application Support when first needed, then released again after a few idle minutes.
@@ -78,14 +81,42 @@ final class BackgroundRemovalEngine: @unchecked Sendable {
 
     // MARK: Public
 
-    /// Cuts out the subject and returns a PNG with a transparent background.
-    /// Runs off the main thread.
-    func cutoutPNG(from url: URL) async throws -> Data {
+    /// Cuts out the subject with `settings` and returns the finished PNG. Runs off the main thread.
+    func cutoutPNG(from url: URL, settings: BackgroundRemovalSettings) async throws -> Data {
+        let matte = try await matte(for: url)
+        return try await Task.detached(priority: .userInitiated) {
+            guard let original = WBGImage.uprightImage(from: url) else {
+                throw BackgroundRemovalError.unreadableImage
+            }
+            guard let refined = MatteRefiner.render(original: original, matte: matte, settings: settings) else {
+                throw BackgroundRemovalError.failed("Could not build the cutout.")
+            }
+            guard let png = WBGImage.pngData(from: refined.finalImage) else {
+                throw BackgroundRemovalError.failed("Could not create the PNG file.")
+            }
+            return png
+        }.value
+    }
+
+    /// The model's matte for this picture (grayscale, at most 1024 px, white = subject). Comes from the cache
+    /// when the picture was done before; otherwise the model runs once.
+    func matte(for url: URL) async throws -> CGImage {
+        if let cached = MatteCache.shared.matte(for: url) { return cached }
         beginRun()
         defer { endRun() }
         return try await Task.detached(priority: .userInitiated) { [self] in
-            try renderCutoutPNG(from: url)
+            guard let image = WBGImage.uprightImage(from: url) else {
+                throw BackgroundRemovalError.unreadableImage
+            }
+            let matte = try runInference(on: image)
+            MatteCache.shared.store(matte, for: url)
+            return matte
         }.value
+    }
+
+    /// The matte only if it was made before. Never runs the model.
+    func cachedMatte(for url: URL) -> CGImage? {
+        MatteCache.shared.matte(for: url)
     }
 
     /// Loads the model in the background, so the first image doesn't wait for it.
@@ -140,17 +171,7 @@ final class BackgroundRemovalEngine: @unchecked Sendable {
 
     // MARK: Inference
 
-    private func renderCutoutPNG(from url: URL) throws -> Data {
-        guard let image = WBGImage.cgImage(from: url) else {
-            throw BackgroundRemovalError.unreadableImage
-        }
-        let cutout = try runInference(on: image)
-        guard let png = WBGImage.pngData(from: cutout) else {
-            throw BackgroundRemovalError.failed("Could not create the PNG file.")
-        }
-        return png
-    }
-
+    /// Runs the model and returns its matte, cropped to the picture's part of the 1024 canvas (not scaled up).
     private func runInference(on image: CGImage) throws -> CGImage {
         let model = try loadModel()
 
@@ -179,28 +200,19 @@ final class BackgroundRemovalEngine: @unchecked Sendable {
         guard let matte = Self.makeMatte(from: alpha,
                                          canvas: Self.canvas,
                                          validW: newW,
-                                         validH: newH,
-                                         targetW: image.width,
-                                         targetH: image.height) else {
+                                         validH: newH) else {
             throw BackgroundRemovalError.failed("Could not build the alpha matte.")
         }
 
-        guard let cutout = WBGImage.cutout(from: image, matte: matte) else {
-            throw BackgroundRemovalError.failed("Could not composite the cutout.")
-        }
-
         scheduleUnload()
-        return cutout
+        return matte
     }
 
-    /// Crops the model's `(1, 1, canvas, canvas)` alpha output to the valid letterboxed region,
-    /// then resizes it to the source dimensions.
+    /// Crops the model's `(1, 1, canvas, canvas)` alpha output to the valid letterboxed region.
     private static func makeMatte(from alpha: MLMultiArray,
                                   canvas: Int,
                                   validW: Int,
-                                  validH: Int,
-                                  targetW: Int,
-                                  targetH: Int) -> CGImage? {
+                                  validH: Int) -> CGImage? {
         guard validW > 0, validH > 0 else { return nil }
         var gray = [UInt8](repeating: 0, count: validW * validH)
 
@@ -233,8 +245,7 @@ final class BackgroundRemovalEngine: @unchecked Sendable {
             return nil
         }
 
-        guard let cropped = WBGImage.grayImage(gray, width: validW, height: validH) else { return nil }
-        return WBGImage.resizedMatte(cropped, toWidth: targetW, height: targetH)
+        return WBGImage.grayImage(gray, width: validW, height: validH)
     }
 }
 
@@ -256,6 +267,23 @@ nonisolated enum WBGImage {
     static func cgImage(from url: URL) -> CGImage? {
         guard let data = try? Data(contentsOf: url) else { return nil }
         return cgImage(from: data)
+    }
+
+    /// The picture at full size, turned upright (EXIF orientation applied).
+    static func uprightImage(from url: URL) -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int else {
+            return cgImage(from: url)
+        }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(width, height)
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) ?? cgImage(from: url)
     }
 
     // MARK: Letterbox (model input)
@@ -382,50 +410,6 @@ nonisolated enum WBGImage {
         return ctx.makeImage()
     }
 
-    /// High-quality resize of a (grayscale) matte to an exact pixel size.
-    static func resizedMatte(_ image: CGImage, toWidth w: Int, height h: Int) -> CGImage? {
-        guard w > 0, h > 0 else { return nil }
-        let colorSpace = CGColorSpaceCreateDeviceGray()
-        guard let ctx = CGContext(
-            data: nil,
-            width: w,
-            height: h,
-            bitsPerComponent: 8,
-            bytesPerRow: 0,
-            space: colorSpace,
-            bitmapInfo: CGImageAlphaInfo.none.rawValue
-        ) else {
-            return nil
-        }
-        ctx.interpolationQuality = .high
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-        return ctx.makeImage()
-    }
-
-    // MARK: Cutout
-
-    /// Applies the grayscale matte's luminance as the alpha channel of `image`, producing a transparent cutout.
-    static func cutout(from image: CGImage, matte: CGImage) -> CGImage? {
-        let w = image.width
-        let h = image.height
-        guard w > 0, h > 0 else { return nil }
-
-        // 1. Rasterize the source into a known RGBA layout.
-        guard let rgba = rgbaBuffer(from: image, width: w, height: h) else { return nil }
-
-        // 2. Rasterize the matte (scaled to match) into a grayscale buffer.
-        guard let matteBuffer = grayBuffer(from: matte, width: w, height: h) else { return nil }
-
-        // 3. Replace alpha with the matte luminance.
-        var out = rgba
-        for i in 0..<(w * h) {
-            out[i * 4 + 3] = matteBuffer[i]
-        }
-
-        // 4. Emit a non-premultiplied RGBA CGImage so PNG export keeps colors.
-        return makeRGBAImage(out, width: w, height: h, premultiplied: false)
-    }
-
     // MARK: PNG
 
     static func pngData(from image: CGImage) -> Data? {
@@ -441,73 +425,5 @@ nonisolated enum WBGImage {
         CGImageDestinationAddImage(dest, image, nil)
         guard CGImageDestinationFinalize(dest) else { return nil }
         return data as Data
-    }
-
-    // MARK: Buffer helpers
-
-    private static func rgbaBuffer(from image: CGImage, width w: Int, height h: Int) -> [UInt8]? {
-        var buffer = [UInt8](repeating: 0, count: w * h * 4)
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
-        guard let ctx = CGContext(
-            data: &buffer,
-            width: w,
-            height: h,
-            bitsPerComponent: 8,
-            bytesPerRow: w * 4,
-            space: colorSpace,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else {
-            return nil
-        }
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-        return buffer
-    }
-
-    private static func grayBuffer(from image: CGImage, width w: Int, height h: Int) -> [UInt8]? {
-        var buffer = [UInt8](repeating: 0, count: w * h)
-        let colorSpace = CGColorSpaceCreateDeviceGray()
-        guard let ctx = CGContext(
-            data: &buffer,
-            width: w,
-            height: h,
-            bitsPerComponent: 8,
-            bytesPerRow: w,
-            space: colorSpace,
-            bitmapInfo: CGImageAlphaInfo.none.rawValue
-        ) else {
-            return nil
-        }
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-        return buffer
-    }
-
-    private static func makeRGBAImage(
-        _ buffer: [UInt8],
-        width w: Int,
-        height h: Int,
-        premultiplied: Bool
-    ) -> CGImage? {
-        var data = buffer
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
-        let alphaInfo: CGImageAlphaInfo = premultiplied ? .premultipliedLast : .last
-        let bitmapInfo = CGBitmapInfo(rawValue: alphaInfo.rawValue)
-        guard let provider = CGDataProvider(
-            data: Data(bytes: &data, count: data.count) as CFData
-        ) else {
-            return nil
-        }
-        return CGImage(
-            width: w,
-            height: h,
-            bitsPerComponent: 8,
-            bitsPerPixel: 32,
-            bytesPerRow: w * 4,
-            space: colorSpace,
-            bitmapInfo: bitmapInfo,
-            provider: provider,
-            decode: nil,
-            shouldInterpolate: false,
-            intent: .defaultIntent
-        )
     }
 }

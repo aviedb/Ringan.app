@@ -10,6 +10,7 @@ nonisolated struct ProcessorSettings {
     var resize = ResizeSettings()
     var rotate = RotateSettings()
     var beautify = BeautifySettings()
+    var removeBackground = BackgroundRemovalSettings()
 }
 
 nonisolated struct ImageJob {
@@ -152,7 +153,8 @@ nonisolated struct ImageProcessor {
                                              outputDirectory: outputDirectory, reserved: &reserved)
         }
         if action == .removeBackground {
-            return try await removeBackground(job: job, outputDirectory: outputDirectory, reserved: &reserved)
+            return try await removeBackground(job: job, settings: settings.removeBackground,
+                                              outputDirectory: outputDirectory, reserved: &reserved)
         }
         if action == .beautify {
             return try await beautify(job: job, settings: settings.beautify,
@@ -177,16 +179,22 @@ nonisolated struct ImageProcessor {
     /// Remove background. Not an ImageMagick job: the picture goes through the Core ML model and the result
     /// is always a PNG, because only PNG keeps the transparent areas.
     private func removeBackground(job: ImageJob,
+                                  settings: BackgroundRemovalSettings,
                                   outputDirectory: URL?,
                                   reserved: inout Set<String>) async throws -> ItemStatus {
-        let png = try await BackgroundRemovalEngine.shared.cutoutPNG(from: job.url)
+        let png = try await BackgroundRemovalEngine.shared.cutoutPNG(from: job.url, settings: settings)
 
         let stem = OutputNaming.sanitize(job.url.deletingPathExtension().lastPathComponent)
             + ImageAction.removeBackground.suffix
         let directory = outputDirectory ?? job.url.deletingLastPathComponent()
         let output = OutputNaming.uniqueURL(directory: directory, stem: stem, ext: "png", reserved: &reserved)
         try png.write(to: output, options: .atomic)
-        return .done(output: output, inBytes: job.byteSize, outBytes: Int64(png.count), note: "transparent PNG")
+        return .done(output: output, inBytes: job.byteSize, outBytes: Int64(png.count),
+                     note: Self.cutoutNote(settings))
+    }
+
+    static func cutoutNote(_ settings: BackgroundRemovalSettings) -> String {
+        settings.isTransparent ? "transparent PNG" : "PNG"
     }
 
     /// Beautify screenshot. Drawn with Core Graphics rather than magick, so the result matches the live preview.

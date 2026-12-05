@@ -149,6 +149,15 @@ final class PageSelectionSession: ObservableObject {
         withAnimation(.snappy(duration: 0.2)) { files[index].isExpanded.toggle() }
     }
 
+    var allExpanded: Bool { !files.isEmpty && files.allSatisfy { $0.isExpanded } }
+
+    /// Shows or hides the pages of every file at once.
+    func setAllExpanded(_ expanded: Bool) {
+        withAnimation(.snappy(duration: 0.2)) {
+            for index in files.indices { files[index].isExpanded = expanded }
+        }
+    }
+
     /// Clicks a page. With `extendingRange` (Shift held), every page between the last click and this one
     /// is switched on or off, the same way the last-clicked page was.
     func toggle(page: Int, in id: UUID, extendingRange: Bool) {
@@ -272,6 +281,57 @@ final class MergeSession: ObservableObject {
         withAnimation(.snappy(duration: 0.2)) { blocks[index].isExpanded.toggle() }
     }
 
+    var allExpanded: Bool { !blocks.isEmpty && blocks.allSatisfy { $0.isExpanded } }
+
+    /// Shows or hides the pages of every file at once.
+    func setAllExpanded(_ expanded: Bool) {
+        withAnimation(.snappy(duration: 0.2)) {
+            for index in blocks.indices { blocks[index].isExpanded = expanded }
+        }
+    }
+
+    // MARK: Moving without dragging (context menu, keyboard, VoiceOver)
+
+    /// Moves a file one place earlier (-1) or later (+1).
+    func moveBlock(_ id: UUID, by step: Int) {
+        guard let from = blocks.firstIndex(where: { $0.id == id }) else { return }
+        let to = from + step
+        guard blocks.indices.contains(to) else { return }
+        withAnimation(.snappy(duration: 0.2)) { blocks.swapAt(from, to) }
+    }
+
+    func canMoveBlock(_ id: UUID, by step: Int) -> Bool {
+        guard let from = blocks.firstIndex(where: { $0.id == id }) else { return false }
+        return blocks.indices.contains(from + step)
+    }
+
+    /// Moves a page one place earlier (-1) or later (+1) within its file.
+    func movePage(_ id: UUID, by step: Int) {
+        guard let blockIndex = blocks.firstIndex(where: { $0.pages.contains { $0.id == id } }),
+              let from = blocks[blockIndex].pages.firstIndex(where: { $0.id == id }) else { return }
+        let to = from + step
+        guard blocks[blockIndex].pages.indices.contains(to) else { return }
+        withAnimation(.snappy(duration: 0.2)) { blocks[blockIndex].pages.swapAt(from, to) }
+    }
+
+    func canMovePage(_ id: UUID, by step: Int) -> Bool {
+        guard let block = blocks.first(where: { $0.pages.contains { $0.id == id } }),
+              let from = block.pages.firstIndex(where: { $0.id == id }) else { return false }
+        return block.pages.indices.contains(from + step)
+    }
+
+    /// Moves a page to the end of another file.
+    func movePage(_ id: UUID, toEndOf blockID: UUID) {
+        guard let sourceBlock = blocks.firstIndex(where: { $0.pages.contains { $0.id == id } }),
+              let sourcePage = blocks[sourceBlock].pages.firstIndex(where: { $0.id == id }),
+              let destination = blocks.firstIndex(where: { $0.id == blockID }),
+              destination != sourceBlock else { return }
+        withAnimation(.snappy(duration: 0.2)) {
+            let page = blocks[sourceBlock].pages.remove(at: sourcePage)
+            blocks[destination].pages.append(page)
+        }
+    }
+
     /// The outline color of the file a page originally came from. It stays with the page when the page
     /// is moved into another file, so you can always tell where it started.
     func originColor(of page: MergePage, in block: MergeBlock) -> Color {
@@ -317,11 +377,13 @@ final class MergeSession: ObservableObject {
         case page(UUID)
     }
 
-    /// Where the dragged item would end up if it were dropped now.
+    /// Where the dragged item would end up if it were dropped now. Positions are counted with the dragged
+    /// item already lifted out, so the list keeps the same number of cards while dragging: the dragged card
+    /// becomes the placeholder, which starts in its own spot and moves with the pointer.
     enum Landing: Equatable {
-        /// Between files: this position among the files (0 to the number of files).
+        /// Between files: this position among the other files (0 to their number).
         case block(Int)
-        /// Inside a file: this position among its pages (0 to its number of pages).
+        /// Inside a file: this position among its other pages (0 to their number).
         case page(UUID, Int)
     }
 
@@ -397,52 +459,81 @@ final class MergeSession: ObservableObject {
 
     // MARK: Where would it land?
 
+    /// The files other than the one being dragged.
+    private func blocksWithoutDragged() -> [MergeBlock] {
+        guard case .block(let id)? = drag?.item else { return blocks }
+        return blocks.filter { $0.id != id }
+    }
+
+    /// A file's pages other than the one being dragged.
+    private func pagesWithoutDragged(_ block: MergeBlock) -> [MergePage] {
+        guard case .page(let id)? = drag?.item else { return block.pages }
+        return block.pages.filter { $0.id != id }
+    }
+
+    /// Where the dragged item started, in the same counting as `Landing`.
+    private var home: Landing? {
+        guard let drag else { return nil }
+        switch drag.item {
+        case .block(let id):
+            return blocks.firstIndex(where: { $0.id == id }).map { .block($0) }
+        case .page(let id):
+            guard let block = blocks.first(where: { $0.pages.contains { $0.id == id } }),
+                  let index = block.pages.firstIndex(where: { $0.id == id }) else { return nil }
+            return .page(block.id, index)
+        }
+    }
+
+    /// Where the placeholder is drawn: where the item would land, or its own spot while it would land nowhere
+    /// visible (outside any card, or on a file whose pages are hidden).
+    var placeholderSlot: Landing? {
+        guard drag != nil else { return nil }
+        if let landing = drag?.landing {
+            switch landing {
+            case .block:
+                return landing
+            case .page(let id, _):
+                if blocks.first(where: { $0.id == id })?.isExpanded == true { return landing }
+            }
+        }
+        return home
+    }
+
+    /// nil when the item would end up exactly where it started.
+    private func unlessHome(_ landing: Landing) -> Landing? {
+        landing == home ? nil : landing
+    }
+
     /// A file or page dragged over a file's card.
     /// `firstHalf` is true while the pointer is over the left half of the card.
     func landing(overBlock id: UUID, firstHalf: Bool) -> Landing? {
-        guard let drag, let target = blocks.firstIndex(where: { $0.id == id }) else { return nil }
+        guard let drag else { return nil }
+        let others = blocksWithoutDragged()
+        guard let target = others.firstIndex(where: { $0.id == id }) else { return nil }
         switch drag.item {
-        case .block(let draggedID):
-            guard let from = blocks.firstIndex(where: { $0.id == draggedID }) else { return nil }
-            return blockLanding(at: firstHalf ? target : target + 1, from: from)
-        case .page(let pageID):
+        case .block:
+            return unlessHome(.block(firstHalf ? target : target + 1))
+        case .page:
             // A page dropped on a file's card goes to the end of that file.
-            let count = blocks[target].pages.count
-            return pageLanding(pageID: pageID, block: id, at: count)
+            return unlessHome(.page(id, pagesWithoutDragged(others[target]).count))
         }
     }
 
     /// A file or page dragged over a page card.
     func landing(overPage id: UUID, firstHalf: Bool) -> Landing? {
-        guard let drag,
-              let blockIndex = blocks.firstIndex(where: { $0.pages.contains { $0.id == id } }),
-              let pageIndex = blocks[blockIndex].pages.firstIndex(where: { $0.id == id }) else { return nil }
+        guard let drag else { return nil }
+        let others = blocksWithoutDragged()
+        guard let blockIndex = others.firstIndex(where: { $0.pages.contains { $0.id == id } }) else { return nil }
         switch drag.item {
-        case .block(let draggedID):
+        case .block:
             // A page card belongs to a file, so dropping on it means "after that file".
-            guard let from = blocks.firstIndex(where: { $0.id == draggedID }) else { return nil }
-            return blockLanding(at: blockIndex + 1, from: from)
+            return unlessHome(.block(blockIndex + 1))
         case .page(let draggedID):
             if draggedID == id { return nil }
-            return pageLanding(pageID: draggedID, block: blocks[blockIndex].id,
-                               at: firstHalf ? pageIndex : pageIndex + 1)
+            let pages = pagesWithoutDragged(others[blockIndex])
+            guard let pageIndex = pages.firstIndex(where: { $0.id == id }) else { return nil }
+            return unlessHome(.page(others[blockIndex].id, firstHalf ? pageIndex : pageIndex + 1))
         }
-    }
-
-    /// nil when the file would stay exactly where it is.
-    private func blockLanding(at index: Int, from: Int) -> Landing? {
-        index == from || index == from + 1 ? nil : .block(index)
-    }
-
-    /// nil when the page would stay exactly where it is.
-    private func pageLanding(pageID: UUID, block: UUID, at index: Int) -> Landing? {
-        if let sourceBlock = blocks.first(where: { $0.pages.contains { $0.id == pageID } }),
-           sourceBlock.id == block,
-           let from = sourceBlock.pages.firstIndex(where: { $0.id == pageID }),
-           index == from || index == from + 1 {
-            return nil
-        }
-        return .page(block, index)
     }
 
     private func apply(_ item: Item, at landing: Landing) {
@@ -450,18 +541,18 @@ final class MergeSession: ObservableObject {
         case (.block(let id), .block(let index)):
             guard let from = blocks.firstIndex(where: { $0.id == id }) else { return }
             let block = blocks.remove(at: from)
-            // Taking the file out shifted everything after it up by one.
-            let destination = from < index ? index - 1 : index
-            blocks.insert(block, at: min(max(0, destination), blocks.count))
+            blocks.insert(block, at: min(max(0, index), blocks.count))
 
         case (.page(let id), .page(let blockID, let index)):
             guard let sourceBlock = blocks.firstIndex(where: { $0.pages.contains { $0.id == id } }),
-                  let sourcePage = blocks[sourceBlock].pages.firstIndex(where: { $0.id == id }),
-                  let destinationBlock = blocks.firstIndex(where: { $0.id == blockID }) else { return }
+                  let sourcePage = blocks[sourceBlock].pages.firstIndex(where: { $0.id == id }) else { return }
             let page = blocks[sourceBlock].pages.remove(at: sourcePage)
-            var destination = index
-            if sourceBlock == destinationBlock && sourcePage < index { destination -= 1 }
-            blocks[destinationBlock].pages.insert(page, at: min(max(0, destination), blocks[destinationBlock].pages.count))
+            guard let destinationBlock = blocks.firstIndex(where: { $0.id == blockID }) else {
+                blocks[sourceBlock].pages.insert(page, at: sourcePage)
+                return
+            }
+            let destination = min(max(0, index), blocks[destinationBlock].pages.count)
+            blocks[destinationBlock].pages.insert(page, at: destination)
             blocks[destinationBlock].isExpanded = true
 
         default:

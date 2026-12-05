@@ -24,6 +24,9 @@ struct ImageItem: Identifiable {
     var pixelSize: CGSize? = nil
     var thumbnail: NSImage? = nil
     var status: ItemStatus = .idle
+    /// For a result the user continued with: the folder of the file it was made from. The result itself lives in a
+    /// temporary folder, so "Save next to the original" means this folder.
+    var originalFolder: URL? = nil
 
     var name: String { url.lastPathComponent }
 }
@@ -247,7 +250,7 @@ nonisolated struct RotateSettings: Equatable {
 
 // MARK: - Crop settings
 
-enum CropRatioKind: String, CaseIterable, Identifiable {
+nonisolated enum CropRatioKind: String, CaseIterable, Identifiable, Codable {
     case free = "Free"
     case original = "Original"
     case square = "1:1"
@@ -272,7 +275,7 @@ enum CropRatioKind: String, CaseIterable, Identifiable {
     }
 }
 
-struct CropSettings {
+nonisolated struct CropSettings: Codable {
     var kind: CropRatioKind = .free
     /// Flip between landscape and portrait (3:2 <-> 2:3).
     var swapped = false

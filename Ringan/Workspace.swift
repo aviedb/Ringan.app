@@ -30,10 +30,16 @@ final class Workspace: ObservableObject {
     @Published var resize = ResizeSettings()
     @Published var rotate = RotateSettings()
     @Published var beautify = BeautifySettings()
+    @Published var backgroundRemoval = BackgroundRemovalSettings()
+    /// The Remove background settings the waiting results were made with. When the settings change after a run,
+    /// the results are made again (from the kept mattes, so quickly) before they are copied or saved.
+    private var cutoutSettingsInResults: BackgroundRemovalSettings?
     @Published var cropSettings = CropSettings()
     /// Crop rectangle per image, in oriented image pixels.
     @Published var cropRects: [UUID: CGRect] = [:]
     @Published var cropPreview: CGImage?
+    /// Looking for the object's edges (Trim to Content).
+    @Published var isTrimmingCrop = false
 
     // Video actions
     @Published var videoAction: VideoAction?
@@ -74,6 +80,21 @@ final class Workspace: ObservableObject {
     @Published private(set) var writableFormats: Set<String> = []
     @Published private(set) var ffmpegEncoders: Set<String> = []
 
+    /// The whole batch while a run is going: how many files are done, and which one is being worked on.
+    @Published private(set) var batch: BatchProgress? {
+        didSet { DockProgress.shared.show(batch?.fraction) }
+    }
+    /// The file shown in Quick Look (⌘Y or Space), or nil when Quick Look is closed.
+    @Published var quickLookURL: URL?
+    /// Shows the "Add files" open panel (⌘O).
+    @Published var showFileImporter = false
+    /// Folders results were recently saved to, newest first, for the "Save to" menu.
+    @Published private(set) var recentOutputFolders: [URL] = []
+    /// The files from just before Clear, so Clear can be undone (⌘Z) until new files are added.
+    @Published private(set) var clearedSnapshot: ClearedSnapshot?
+    private var cancelRequested = false
+    private var cancellables = Set<AnyCancellable>()
+
     private var ffmpegRunner: FFmpegRunner?
     /// The window was closed while a run was still going. The list is cleared as soon as the run ends.
     private var clearWhenRunFinishes = false
@@ -92,6 +113,94 @@ final class Workspace: ObservableObject {
 
     init(app: AppState) {
         self.app = app
+        recentOutputFolders = Self.loadRecentFolders()
+
+        // Every action remembers its settings between launches.
+        remember(\.optimize, $optimize, key: "optimize")
+        remember(\.compress, $compress, key: "compress")
+        remember(\.convert, $convert, key: "convert")
+        remember(\.resize, $resize, key: "resize")
+        remember(\.beautify, $beautify, key: "beautify")
+        remember(\.backgroundRemoval, $backgroundRemoval, key: "removeBackground")
+        remember(\.cropSettings, $cropSettings, key: "crop")
+        remember(\.videoOptimize, $videoOptimize, key: "videoOptimize")
+        remember(\.videoCompress, $videoCompress, key: "videoCompress")
+        remember(\.videoDownscale, $videoDownscale, key: "videoDownscale")
+        remember(\.videoConvert, $videoConvert, key: "videoConvert")
+        remember(\.videoTrim, $videoTrim, key: "videoTrim")
+        remember(\.frameSettings, $frameSettings, key: "frameSettings")
+        remember(\.frameFormat, $frameFormat, key: "frameFormat")
+        remember(\.pdfOptimize, $pdfOptimize, key: "pdfOptimize")
+        remember(\.pdfCompress, $pdfCompress, key: "pdfCompress")
+        remember(\.pdfToImages, $pdfToImages, key: "pdfToImages")
+    }
+
+    // MARK: - Remembered settings
+
+    /// Loads a setting saved by an earlier launch, then saves it again shortly after every change.
+    private func remember<T: Codable>(_ keyPath: ReferenceWritableKeyPath<Workspace, T>,
+                                      _ publisher: Published<T>.Publisher,
+                                      key: String) {
+        let defaultsKey = "workspace.settings.\(key)"
+        if let data = UserDefaults.standard.data(forKey: defaultsKey),
+           let saved = try? JSONDecoder().decode(T.self, from: data) {
+            self[keyPath: keyPath] = saved
+        }
+        publisher
+            .dropFirst()
+            .debounce(for: .milliseconds(400), scheduler: RunLoop.main)
+            .sink { value in
+                if let data = try? JSONEncoder().encode(value) {
+                    UserDefaults.standard.set(data, forKey: defaultsKey)
+                }
+            }
+            .store(in: &cancellables)
+    }
+
+    /// Puts every action's settings back to how they were when the app was installed.
+    func resetAllSettings() {
+        optimize = OptimizeSettings()
+        compress = CompressSettings()
+        convert = ConvertSettings()
+        resize = ResizeSettings()
+        beautify = BeautifySettings()
+        cropSettings = CropSettings()
+        videoOptimize = VideoOptimizeSettings()
+        videoCompress = VideoCompressSettings()
+        videoDownscale = VideoDownscaleSettings()
+        videoConvert = VideoConvertSettings()
+        videoTrim = VideoTrimSettings()
+        frameSettings = FrameSettings()
+        frameFormat = ConvertSettings(target: "png", useOther: false, otherExtension: "", quality: 90)
+        pdfOptimize = PDFOptimizeSettings()
+        pdfCompress = PDFCompressSettings()
+        pdfToImages = PDFToImagesSettings()
+    }
+
+    // MARK: - Recent "Save to" folders
+
+    private static let recentFoldersKey = "recentOutputFolders"
+
+    private static func loadRecentFolders() -> [URL] {
+        let paths = UserDefaults.standard.stringArray(forKey: recentFoldersKey) ?? []
+        return paths
+            .map { URL(fileURLWithPath: $0, isDirectory: true) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    /// Where Save puts the results: a folder, or nil for next to each original. A folder is added to the recents.
+    func useOutputFolder(_ folder: URL?) {
+        outputFolder = folder
+        guard let folder else { return }
+        var recents = recentOutputFolders.filter { $0.standardizedFileURL != folder.standardizedFileURL }
+        recents.insert(folder, at: 0)
+        recentOutputFolders = Array(recents.prefix(5))
+        UserDefaults.standard.set(recentOutputFolders.map { $0.path }, forKey: Self.recentFoldersKey)
+    }
+
+    func clearRecentOutputFolders() {
+        recentOutputFolders = []
+        UserDefaults.standard.removeObject(forKey: Self.recentFoldersKey)
     }
 
     // MARK: - Temporary files
@@ -125,8 +234,10 @@ final class Workspace: ObservableObject {
     /// Deletes pasted pictures that are no longer in the list, so they don't pile up while the app keeps running.
     private func purgeUnusedPastedFiles() {
         var inUse = Set(items.map { $0.url.resolvingSymlinksInPath().path })
+        // Files that Undo Clear could bring back are still needed.
+        for item in clearedSnapshot?.items ?? [] { inUse.insert(item.url.resolvingSymlinksInPath().path) }
         if let pending = pendingDrop {
-            for url in pending.images + pending.videos { inUse.insert(url.resolvingSymlinksInPath().path) }
+            for url in pending.images + pending.videos + pending.pdfs { inUse.insert(url.resolvingSymlinksInPath().path) }
         }
         let files = (try? FileManager.default.contentsOfDirectory(at: Self.pastedRoot,
                                                                   includingPropertiesForKeys: nil)) ?? []
@@ -275,6 +386,7 @@ final class Workspace: ObservableObject {
         }
         if activeKind == .pdf, pdfAction == .organize { return "Create PDF" }
         let count = runCount
+        if count == 0 { return action == .crop ? "Crop" : runVerb }
         return "\(runVerb) \(count) \(count == 1 ? runNounSingular : runNounPlural)"
     }
 
@@ -310,7 +422,7 @@ final class Workspace: ObservableObject {
 
     /// Some files in the list came from the clipboard, so they have no folder of their own to save next to.
     var hasTemporaryOriginals: Bool {
-        items.contains { $0.kind == activeKind && isTemporary($0.url) }
+        items.contains { $0.kind == activeKind && isTemporary($0.url) && $0.originalFolder == nil }
     }
 
     private var processorSettings: ProcessorSettings {
@@ -321,6 +433,7 @@ final class Workspace: ObservableObject {
         settings.resize = resize
         settings.rotate = rotate
         settings.beautify = beautify
+        settings.removeBackground = backgroundRemoval
         return settings
     }
 
@@ -394,6 +507,9 @@ final class Workspace: ObservableObject {
         discardStaging()
         for i in items.indices { items[i].status = .idle }
         items.append(contentsOf: newItems)
+        // Only after the new files are in the list: forgetting the snapshot purges pasted pictures that aren't
+        // in the list, and a picture that was just pasted would otherwise be deleted before it was added.
+        forgetClearedSnapshot()
         activeKind = kind
         if selectedItem == nil { selectedID = items.first?.id }
 
@@ -451,7 +567,8 @@ final class Workspace: ObservableObject {
 
     /// Replaces the list with the results, so they can be edited further (for example convert, then crop).
     func continueWithResults() {
-        guard !isRunning else { return }
+        // Unsaved results live in the temporary folder, which replacing the list would delete. Save them first.
+        guard !isRunning, !hasPendingResults else { return }
         let collected = MediaFiles.collect(from: resultOutputs)
         if !collected.videos.isEmpty {
             replaceAll(with: collected.videos, kind: .video)
@@ -464,10 +581,136 @@ final class Workspace: ObservableObject {
         }
     }
 
+    /// Swaps each file that has a waiting result for that result, so another action can run on it (for example
+    /// remove the background, then beautify). The results move out of the run's folder, and Save still puts the
+    /// final file next to the original.
+    func continueWithPendingResults() {
+        guard !isRunning, hasPendingResults else { return }
+        if cutoutResultsNeedUpdate {
+            Task {
+                await updateCutoutResults()
+                continueWithPendingResults()
+            }
+            return
+        }
+        let fm = FileManager.default
+        // If the clipboard still points at the temporary files, copy them so a later paste still works.
+        let keepStaged = clipboardHoldsStagedResults
+        var reserved = Set<String>()
+        var newItems: [ImageItem] = []
+        var replacement: [UUID: UUID] = [:]
+        var replaced = Set<UUID>()
+        var failed = 0
+
+        do {
+            try fm.createDirectory(at: Self.pastedRoot, withIntermediateDirectories: true)
+        } catch {
+            showToast("Couldn't continue with the results", symbol: "exclamationmark.triangle.fill")
+            return
+        }
+
+        for item in items {
+            guard item.kind == activeKind,
+                  let staged = stagedDirs[item.id],
+                  case .done(let output, _, _, _) = item.status else {
+                newItems.append(item)
+                continue
+            }
+            let origin = item.originalFolder ?? (isTemporary(item.url) ? nil : item.url.deletingLastPathComponent())
+            var moved: [URL] = []
+            for file in stagedFiles(in: staged, main: output) {
+                let target = OutputNaming.uniqueURL(directory: Self.pastedRoot,
+                                                    stem: file.deletingPathExtension().lastPathComponent,
+                                                    ext: file.pathExtension,
+                                                    reserved: &reserved)
+                do {
+                    if keepStaged {
+                        try fm.copyItem(at: file, to: target)
+                    } else {
+                        try fm.moveItem(at: file, to: target)
+                    }
+                    moved.append(target)
+                } catch {
+                    failed += 1
+                }
+            }
+            let collected = MediaFiles.collect(from: moved)
+            let results = collected.images.map { ($0, MediaKind.image) }
+                + collected.videos.map { ($0, MediaKind.video) }
+                + collected.pdfs.map { ($0, MediaKind.pdf) }
+            guard !results.isEmpty else {
+                // Nothing usable came out: keep the original in the list.
+                var kept = item
+                kept.status = .idle
+                newItems.append(kept)
+                continue
+            }
+            replaced.insert(item.id)
+            for (url, kind) in results {
+                var next = ImageItem(url: url, byteSize: fileSize(url), kind: kind)
+                next.originalFolder = origin
+                if replacement[item.id] == nil { replacement[item.id] = next.id }
+                newItems.append(next)
+            }
+        }
+
+        guard !replaced.isEmpty else {
+            showToast("These results can't be edited further here.", symbol: "exclamationmark.triangle.fill")
+            return
+        }
+
+        // Everything moved out, so the run's folder can go (the status is reset for files without a result).
+        discardStaging()
+
+        // A result can be another kind of file (a frame from a video, pages of a PDF). Ringan works with one kind at
+        // a time, so the results' kind wins.
+        let resultKind = newItems.first { item in replacement.values.contains(item.id) }?.kind ?? activeKind
+        newItems = newItems.filter { $0.kind == resultKind }
+        for i in newItems.indices { newItems[i].status = .idle; newItems[i].progress = nil }
+
+        for id in replaced {
+            cropRects[id] = nil
+            trimRanges[id] = nil
+            frameTimes[id] = nil
+        }
+        let previousSelection = selectedID
+        items = newItems
+        activeKind = resultKind
+        if let previousSelection, let next = replacement[previousSelection] {
+            selectedID = next
+        } else if selectedItem == nil {
+            selectedID = items.first?.id
+        }
+        // Back to choosing the next action. Rotate starts unchanged, so the turn isn't applied twice.
+        action = nil
+        videoAction = nil
+        pdfAction = nil
+        rotate = RotateSettings()
+        cropPreview = nil
+        forgetClearedSnapshot()
+        purgeUnusedPastedFiles()
+
+        let ids = items.filter { $0.thumbnail == nil || $0.pixelSize == nil }.map { $0.id }
+        Task {
+            await loadFormatsIfNeeded()
+            await loadEncodersIfNeeded()
+            await loadMetadata(for: ids)
+        }
+        syncPDFSessions()
+
+        if failed > 0 {
+            showToast("Couldn't keep some results", symbol: "exclamationmark.triangle.fill")
+        } else {
+            let count = replaced.count
+            showToast("Continuing with \(count == 1 ? "the result" : "\(count) results")", symbol: "arrow.uturn.forward")
+        }
+    }
+
     func remove(_ id: UUID) {
         guard !isRunning else { return }
         cancelEscConfirm()
-        discardStaging()
+        // Only this file's unsaved result goes. The other files keep theirs.
+        discardStaged(id)
         items.removeAll { $0.id == id }
         purgeUnusedPastedFiles()
         cropRects[id] = nil
@@ -494,7 +737,7 @@ final class Workspace: ObservableObject {
         guard !items.isEmpty, !isRunning else { return false }
         if !confirm || escConfirmPending {
             cancelEscConfirm()
-            clearAll()
+            clearAll(undoable: true)
             return true
         }
         escConfirmPending = true
@@ -512,8 +755,24 @@ final class Workspace: ObservableObject {
         escConfirmPending = false
     }
 
-    func clearAll() {
+    /// Empties the list. With `undoable`, the files can be brought back with Undo (⌘Z) until new files are added.
+    func clearAll(undoable: Bool = false) {
         guard !isRunning else { return }
+        if undoable && !items.isEmpty {
+            var kept = items
+            for i in kept.indices {
+                kept[i].status = .idle
+                kept[i].progress = nil
+            }
+            clearedSnapshot = ClearedSnapshot(items: kept, selectedID: selectedID, activeKind: activeKind,
+                                              action: action, videoAction: videoAction, pdfAction: pdfAction,
+                                              cropRects: cropRects, trimRanges: trimRanges, frameTimes: frameTimes)
+            let count = kept.count
+            showToast("Cleared \(count) \(count == 1 ? "file" : "files")", symbol: "trash",
+                      duration: 6, actionTitle: "Undo") { [weak self] in self?.undoClear() }
+        } else if !undoable {
+            clearedSnapshot = nil
+        }
         discardStaging()
         items = []
         selectedID = nil
@@ -531,8 +790,33 @@ final class Workspace: ObservableObject {
         purgeUnusedPastedFiles()
     }
 
+    /// Brings back the files from just before Clear.
+    func undoClear() {
+        guard let snapshot = clearedSnapshot, !isRunning else { return }
+        clearedSnapshot = nil
+        items = snapshot.items
+        activeKind = snapshot.activeKind
+        selectedID = snapshot.selectedID ?? items.first?.id
+        action = snapshot.action
+        videoAction = snapshot.videoAction
+        pdfAction = snapshot.pdfAction
+        cropRects = snapshot.cropRects
+        trimRanges = snapshot.trimRanges
+        frameTimes = snapshot.frameTimes
+        syncPDFSessions()
+        if action == .crop { refreshCropPreview() }
+        toast = nil
+    }
+
+    private func forgetClearedSnapshot() {
+        guard clearedSnapshot != nil else { return }
+        clearedSnapshot = nil
+        purgeUnusedPastedFiles()
+    }
+
     /// The window was closed (⌘W or the red button): forget every image and video, so the next time starts clean.
     func resetForClosedWindow() {
+        clearedSnapshot = nil
         pendingDrop = nil
         toast = nil
         notice = nil
@@ -604,7 +888,7 @@ final class Workspace: ObservableObject {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.prompt = "Choose"
-        if panel.runModal() == .OK { outputFolder = panel.url }
+        if panel.runModal() == .OK, let url = panel.url { useOutputFolder(url) }
     }
 
     func revealResults() {
@@ -768,6 +1052,62 @@ final class Workspace: ObservableObject {
         cropRects[item.id] = swapped
     }
 
+    /// Sets the crop to the object in the picture, cutting away the plain border around it (a solid color or
+    /// transparency), so the object runs edge to edge. With a ratio chosen, the box grows around the object to
+    /// keep that ratio.
+    func trimCropToContent(allImages: Bool = false) {
+        guard !isRunning, !isTrimmingCrop, let runner = app.runner else { return }
+        let targets = allImages ? items.filter { $0.kind == .image }
+                                : items.filter { $0.id == selectedID && $0.kind == .image }
+        guard !targets.isEmpty else { return }
+        isTrimmingCrop = true
+        Task {
+            var unchanged = 0
+            for item in targets {
+                guard let size = item.pixelSize,
+                      let content = await contentBounds(of: item.url, runner: runner),
+                      content.width >= 1, content.height >= 1 else {
+                    unchanged += 1
+                    continue
+                }
+                let bounds = CGRect(origin: .zero, size: size)
+                var rect = content.intersection(bounds)
+                if let ratio = cropSettings.ratio(imageSize: size) {
+                    rect = CropGeometry.cover(ratio: ratio, around: rect, bounds: bounds)
+                }
+                if rect.integral == bounds.integral {
+                    unchanged += 1
+                } else {
+                    cropRects[item.id] = rect
+                }
+            }
+            isTrimmingCrop = false
+            if unchanged == targets.count {
+                showToast(targets.count == 1 ? "No border to trim in this image"
+                                             : "No border to trim in these images",
+                          symbol: "info.circle")
+            } else if unchanged > 0 {
+                showToast("\(unchanged) of \(targets.count) images had no border to trim", symbol: "info.circle")
+            }
+        }
+    }
+
+    /// The box around everything that isn't the background, in the same pixels as the crop (after auto-orient).
+    /// magick guesses the background from the corners; the fuzz lets JPEG noise and soft edges count as background.
+    private func contentBounds(of url: URL, runner: MagickRunner) async -> CGRect? {
+        do {
+            let output = try await InputResolver.withPaths([url]) { paths in
+                try await runner.run([firstFrame(paths[0]), "-auto-orient", "-fuzz", "8%", "-format", "%@", "info:"])
+            }
+            // "WxH+X+Y"; a blank image gives "0x0+…".
+            let numbers = output.split(whereSeparator: { "x+\n ".contains($0) }).compactMap { Double($0) }
+            guard numbers.count >= 4, numbers[0] > 0, numbers[1] > 0 else { return nil }
+            return CGRect(x: numbers[2], y: numbers[3], width: numbers[0], height: numbers[1])
+        } catch {
+            return nil
+        }
+    }
+
     func resetCrop() {
         guard let id = selectedID else { return }
         cropRects[id] = nil
@@ -891,7 +1231,9 @@ final class Workspace: ObservableObject {
     }
 
     /// Where "Save" puts a result when no folder was chosen. Pasted pictures go to Downloads.
-    private func defaultDestination(for original: URL) -> URL {
+    private func defaultDestination(for item: ImageItem) -> URL {
+        if let folder = item.originalFolder { return folder }
+        let original = item.url
         guard isTemporary(original),
               let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         else { return original.deletingLastPathComponent() }
@@ -933,6 +1275,13 @@ final class Workspace: ObservableObject {
     }
 
     func copyResultsToClipboard() {
+        if cutoutResultsNeedUpdate {
+            Task {
+                await updateCutoutResults()
+                copyResultsToClipboard()
+            }
+            return
+        }
         var files: [URL] = []
         for item in items where item.kind == activeKind {
             guard let folder = stagedDirs[item.id], case .done(let output, _, _, _) = item.status else { continue }
@@ -952,6 +1301,13 @@ final class Workspace: ObservableObject {
     /// Puts the results in their final place: the chosen folder, or next to each original.
     func saveResults() {
         guard !isRunning, hasPendingResults else { return }
+        if cutoutResultsNeedUpdate {
+            Task {
+                await updateCutoutResults()
+                saveResults()
+            }
+            return
+        }
         let fm = FileManager.default
         // If the clipboard still holds the temporary files, copy instead of move, so a later paste still works.
         let keepStaged = clipboardHoldsStagedResults
@@ -966,7 +1322,7 @@ final class Workspace: ObservableObject {
                   let staged = stagedDirs[item.id],
                   case .done(let output, let inBytes, let outBytes, let note) = item.status else { continue }
 
-            let destination = outputFolder ?? defaultDestination(for: item.url)
+            let destination = outputFolder ?? defaultDestination(for: item)
             do {
                 try fm.createDirectory(at: destination, withIntermediateDirectories: true)
                 var firstFinal: URL?
@@ -1007,10 +1363,84 @@ final class Workspace: ObservableObject {
         }
     }
 
+    // MARK: Remove background: settings changed after the run
+
+    /// The waiting Remove background results were made with other settings than the current ones.
+    var cutoutResultsNeedUpdate: Bool {
+        activeKind == .image && action == .removeBackground && hasPendingResults
+            && cutoutSettingsInResults != nil && cutoutSettingsInResults != backgroundRemoval
+    }
+
+    /// Makes the waiting Remove background results again with the current settings, in place. The model doesn't
+    /// run again: every picture's matte was kept from the run.
+    func updateCutoutResults() async {
+        guard !isRunning, cutoutResultsNeedUpdate else { return }
+        let settings = backgroundRemoval
+        let targets = items.indices.filter { index in
+            guard items[index].kind == .image, stagedDirs[items[index].id] != nil,
+                  case .done = items[index].status else { return false }
+            return true
+        }
+        guard !targets.isEmpty else { return }
+
+        isRunning = true
+        cancelRequested = false
+        batch = BatchProgress(verb: "Update", total: targets.count)
+        var failed = 0
+        for (position, index) in targets.enumerated() {
+            let item = items[index]
+            guard case .done(let output, let inBytes, _, _) = item.status else { continue }
+            advanceBatch(to: item.name, done: position)
+            do {
+                let png = try await BackgroundRemovalEngine.shared.cutoutPNG(from: item.url, settings: settings)
+                try png.write(to: output, options: .atomic)
+                items[index].status = .done(output: output, inBytes: inBytes, outBytes: Int64(png.count),
+                                            note: ImageProcessor.cutoutNote(settings))
+            } catch {
+                failed += 1
+            }
+        }
+        cutoutSettingsInResults = settings
+        batch = nil
+        isRunning = false
+        if failed > 0 {
+            showToast("Couldn't update \(failed) \(failed == 1 ? "result" : "results")",
+                      symbol: "exclamationmark.triangle.fill")
+        }
+    }
+
     /// Throws the waiting results away, so the action can be run again.
     func discardResults() {
         guard !isRunning else { return }
         discardStaging()
+    }
+
+    /// Deletes one file's unsaved result. When it was the last one, the run's folder goes too.
+    private func discardStaged(_ id: UUID) {
+        guard let folder = stagedDirs.removeValue(forKey: id) else { return }
+        let fm = FileManager.default
+        guard !clipboardHoldsStagedResults else { return }
+        try? fm.removeItem(at: folder)
+        if stagedDirs.isEmpty, let run = stagingRun {
+            try? fm.removeItem(at: run)
+            stagingRun = nil
+        }
+    }
+
+    /// After a run: deletes the folders of files that were skipped, failed or cancelled (they can hold half-written
+    /// output), and the whole run folder when nothing is waiting to be saved.
+    private func tidyStagingAfterRun() {
+        guard let run = stagingRun, !clipboardHoldsStagedResults else { return }
+        let fm = FileManager.default
+        let kept = Set(stagedDirs.values.map { $0.standardizedFileURL.path })
+        let folders = (try? fm.contentsOfDirectory(at: run, includingPropertiesForKeys: nil)) ?? []
+        for folder in folders where !kept.contains(folder.standardizedFileURL.path) {
+            try? fm.removeItem(at: folder)
+        }
+        if stagedDirs.isEmpty {
+            try? fm.removeItem(at: run)
+            stagingRun = nil
+        }
     }
 
     private func discardStaging() {
@@ -1030,11 +1460,12 @@ final class Workspace: ObservableObject {
         }
     }
 
-    func showToast(_ message: String, symbol: String = "checkmark.circle.fill") {
-        let newToast = Toast(message: message, symbol: symbol)
+    func showToast(_ message: String, symbol: String = "checkmark.circle.fill", duration: Double = 2.2,
+                   actionTitle: String? = nil, action: (() -> Void)? = nil) {
+        let newToast = Toast(message: message, symbol: symbol, actionTitle: actionTitle, action: action)
         toast = newToast
         Task {
-            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
             if toast?.id == newToast.id { toast = nil }
         }
     }
@@ -1051,7 +1482,29 @@ final class Workspace: ObservableObject {
 
     /// Stops the video that is encoding right now and the rest of the batch.
     func cancel() {
+        guard isRunning else { return }
+        cancelRequested = true
         ffmpegRunner?.cancel()
+    }
+
+    /// Starts the batch counter. Every run calls this first.
+    private func beginBatch(total: Int) {
+        cancelRequested = false
+        batch = BatchProgress(verb: runVerb, total: total)
+    }
+
+    private func advanceBatch(to name: String, done: Int) {
+        batch?.currentName = name
+        batch?.done = done
+        batch?.currentFraction = 0
+    }
+
+    private func endBatch() {
+        batch = nil
+        cancelRequested = false
+        if NSApp.isActive == false, let summary = runSummary, summary.done + summary.failed > 0 {
+            NSApp.requestUserAttention(.informationalRequest)
+        }
     }
 
     private var pdfProcessorSettings: PDFProcessorSettings {
@@ -1075,9 +1528,15 @@ final class Workspace: ObservableObject {
         let processor = ImageProcessor(runner: runner, writableFormats: writableFormats)
         let settings = processorSettings
         var reserved = Set<String>()
+        beginBatch(total: indices.count)
 
-        for index in indices {
+        for (position, index) in indices.enumerated() {
             let item = items[index]
+            if cancelRequested {
+                items[index].status = .skipped("Cancelled")
+                continue
+            }
+            advanceBatch(to: item.name, done: position)
             items[index].status = .running(action == .compress ? "Finding the best fit…"
                                            : (action == .optimize ? "Optimizing…"
                                               : (action == .removeBackground ? "Removing the background…"
@@ -1098,10 +1557,13 @@ final class Workspace: ObservableObject {
                 items[index].status = .failed(error.localizedDescription)
             }
         }
+        cutoutSettingsInResults = action == .removeBackground ? settings.removeBackground : nil
         // The rotation was applied, so the next image starts from scratch (the buttons count from zero again).
         if action == .rotate, items.contains(where: { if case .done = $0.status { return true } else { return false } }) {
             rotate = RotateSettings()
         }
+        endBatch()
+        tidyStagingAfterRun()
         isRunning = false
         finishPendingClear()
     }
@@ -1131,9 +1593,15 @@ final class Workspace: ObservableObject {
         let processor = PDFProcessor(gs: gs, qpdf: qpdf ?? gs, magick: app.runner)
         let settings = pdfProcessorSettings
         var reserved = Set<String>()
+        beginBatch(total: indices.count)
 
-        for index in indices {
+        for (position, index) in indices.enumerated() {
             let item = items[index]
+            if cancelRequested {
+                items[index].status = .skipped("Cancelled")
+                continue
+            }
+            advanceBatch(to: item.name, done: position)
 
             // PDF to images: only the pages that were picked. A file with no page picked is skipped.
             var job = PDFJob(url: item.url, byteSize: item.byteSize)
@@ -1162,6 +1630,8 @@ final class Workspace: ObservableObject {
                 items[index].status = .failed(error.localizedDescription)
             }
         }
+        endBatch()
+        tidyStagingAfterRun()
         isRunning = false
         finishPendingClear()
     }
@@ -1192,6 +1662,8 @@ final class Workspace: ObservableObject {
         discardStaging()
         for i in indices { items[i].status = .running("Organizing…") }
         let runFolder = beginStagingRun()
+        beginBatch(total: 1)
+        advanceBatch(to: pdfItems[0].name, done: 0)
 
         let firstID = pdfItems[0].id
         let totalIn = pdfItems.reduce(Int64(0)) { $0 + $1.byteSize }
@@ -1230,6 +1702,8 @@ final class Workspace: ObservableObject {
             }
         }
 
+        endBatch()
+        tidyStagingAfterRun()
         isRunning = false
         finishPendingClear()
     }
@@ -1268,10 +1742,15 @@ final class Workspace: ObservableObject {
 
         var reserved = Set<String>()
         var cancelled = false
+        beginBatch(total: indices.count)
 
-        for index in indices {
-            if cancelled { break }
+        for (position, index) in indices.enumerated() {
             let item = items[index]
+            if cancelled || cancelRequested {
+                items[index].status = .skipped("Cancelled")
+                continue
+            }
+            advanceBatch(to: item.name, done: position)
 
             if videoAction == .trim && !isTrimModified(item) {
                 items[index].status = .skipped("No trim range set for this video.")
@@ -1313,6 +1792,8 @@ final class Workspace: ObservableObject {
         }
 
         ffmpegRunner = nil
+        endBatch()
+        tidyStagingAfterRun()
         isRunning = false
         finishPendingClear()
     }
@@ -1321,5 +1802,142 @@ final class Workspace: ObservableObject {
         guard let i = index(of: id), case .running = items[i].status else { return }
         items[i].progress = fraction
         items[i].status = .running("Encoding \(Int((fraction * 100).rounded()))%")
+        batch?.currentFraction = fraction
+    }
+}
+
+// MARK: - Batch progress, results summary, navigation
+
+/// The whole batch while a run is going.
+struct BatchProgress: Equatable {
+    let verb: String
+    let total: Int
+    var done = 0
+    var currentName = ""
+    /// 0…1 for the file being worked on, when the tool reports it (videos).
+    var currentFraction: Double = 0
+
+    var fraction: Double {
+        guard total > 0 else { return 0 }
+        return min(1, (Double(done) + currentFraction) / Double(total))
+    }
+}
+
+/// Everything about the list that Undo Clear needs to put back.
+struct ClearedSnapshot {
+    let items: [ImageItem]
+    let selectedID: UUID?
+    let activeKind: MediaKind
+    let action: ImageAction?
+    let videoAction: VideoAction?
+    let pdfAction: PDFAction?
+    let cropRects: [UUID: CGRect]
+    let trimRanges: [UUID: TimeRange]
+    let frameTimes: [UUID: Double]
+}
+
+/// What the last run did, for the bar at the bottom.
+struct RunSummary {
+    struct Problem: Identifiable {
+        let id: UUID
+        let name: String
+        let message: String
+        let failed: Bool
+    }
+
+    var done = 0
+    var skipped = 0
+    var failed = 0
+    var inBytes: Int64 = 0
+    var outBytes: Int64 = 0
+    var problems: [Problem] = []
+
+    /// Bytes saved (positive) or added (negative).
+    var savedBytes: Int64 { inBytes - outBytes }
+    var savedFraction: Double { inBytes > 0 ? Double(savedBytes) / Double(inBytes) : 0 }
+}
+
+extension Workspace {
+    var runSummary: RunSummary? {
+        var summary = RunSummary()
+        var any = false
+        for item in items where item.kind == activeKind {
+            switch item.status {
+            case .done(_, let inBytes, let outBytes, _):
+                summary.done += 1
+                summary.inBytes += inBytes
+                summary.outBytes += outBytes
+                any = true
+            case .skipped(let message):
+                summary.skipped += 1
+                summary.problems.append(.init(id: item.id, name: item.name, message: message, failed: false))
+                any = true
+            case .failed(let message):
+                summary.failed += 1
+                summary.problems.append(.init(id: item.id, name: item.name, message: message, failed: true))
+                any = true
+            default:
+                break
+            }
+        }
+        return any ? summary : nil
+    }
+
+    /// Why the Run button can't be pressed yet, in words, or nil when it can.
+    var runBlockedReason: String? {
+        guard hasAction, !isRunning else { return nil }
+        if !toolsReady {
+            switch activeKind {
+            case .image: return "ImageMagick is needed. See the note at the top."
+            case .video: return "Install ffmpeg to work with videos."
+            case .pdf: return "Install the PDF tools shown in the settings."
+            }
+        }
+        switch activeKind {
+        case .image:
+            if action == .crop && runCount == 0 { return "Drag on the picture to draw a crop." }
+            if action == .rotate && rotate.isUnchanged { return "Rotate or flip the picture first." }
+        case .video:
+            if videoAction == .trim && runCount == 0 { return "Move the handles to choose the part to keep." }
+            if runCount == 0 { return "Select a video in the list." }
+        case .pdf:
+            if pdfAction == .toImages && pageSelection.totalSelected == 0 { return "Pick at least one page." }
+        }
+        return nil
+    }
+
+    func selectNext() { moveSelection(by: 1) }
+    func selectPrevious() { moveSelection(by: -1) }
+
+    private func moveSelection(by step: Int) {
+        guard !items.isEmpty else { return }
+        let current = items.firstIndex { $0.id == selectedID } ?? (step > 0 ? -1 : items.count)
+        let next = min(max(current + step, 0), items.count - 1)
+        select(items[next].id)
+    }
+
+    /// Quick Look the selected file: its result if there is one, otherwise the original. Again to close.
+    func toggleQuickLook() {
+        if quickLookURL != nil {
+            quickLookURL = nil
+            return
+        }
+        guard let item = selectedItem else { return }
+        if case .done(let output, _, _, _) = item.status, FileManager.default.fileExists(atPath: output.path) {
+            quickLookURL = output
+        } else {
+            quickLookURL = item.url
+        }
+    }
+
+    func requestAddFiles() {
+        guard !isRunning else { return }
+        showFileImporter = true
+    }
+
+    /// Removes the selected file from the list (⌫ in the list).
+    func removeSelected() {
+        guard let id = selectedID else { return }
+        remove(id)
     }
 }

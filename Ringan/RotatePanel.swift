@@ -20,34 +20,13 @@ struct RotatePanel: View {
 
     var body: some View {
         if let item = workspace.selectedItem, item.kind == .image {
-            GeometryReader { geometry in
-                if geometry.size.width >= 740 {
-                    // Wide: preview on the left, controls on the right.
-                    HStack(spacing: 0) {
-                        editor(for: item)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        Divider()
-                        ScrollView {
-                            controls(for: item)
-                        }
-                        .frame(width: 270)
-                    }
-                } else {
-                    // Narrow: preview on top, controls below, and the whole thing scrolls.
-                    ScrollView {
-                        VStack(spacing: 0) {
-                            editor(for: item)
-                                .frame(height: max(240, min(geometry.size.height * 0.7, 480)))
-                            Divider()
-                            controls(for: item)
-                        }
-                    }
-                }
+            ActionLayout {
+                editor(for: item)
+            } inspector: {
+                controls(for: item)
             }
         } else {
-            Text("Select an image in the list to rotate or flip it.")
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            EmptyStateView(symbol: "photo", title: "Select an image in the list to rotate or flip it")
         }
     }
 
@@ -66,57 +45,56 @@ struct RotatePanel: View {
     private func controls(for item: ImageItem) -> some View {
         let locked = workspace.isRunning || workspace.hasPendingResults
 
-        return VStack(alignment: .leading, spacing: 16) {
-            Text(item.name)
-                .font(.headline)
-                .lineLimit(1)
-                .truncationMode(.middle)
+        return VStack(alignment: .leading, spacing: 20) {
+            ImageActionHeader(action: .rotate)
 
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Rotate").font(.subheadline.weight(.semibold))
-                operationButton(.rotateLeft)
-                operationButton(.rotateRight)
+            InspectorSection(title: "Rotate") {
+                HStack(spacing: 6) {
+                    operationButton(.rotateLeft)
+                    operationButton(.rotateRight)
+                }
             }
             .disabled(locked)
 
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Flip").font(.subheadline.weight(.semibold))
-                operationButton(.flipHorizontal)
-                operationButton(.flipVertical)
+            InspectorSection(title: "Flip") {
+                HStack(spacing: 6) {
+                    operationButton(.flipHorizontal)
+                    operationButton(.flipVertical)
+                }
             }
             .disabled(locked)
 
-            Divider()
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Result").font(.subheadline.weight(.semibold))
+            InspectorSection(title: "Result") {
                 if resultURL != nil {
                     Label("Applied. Copy or save the result below, or Discard it to start over.",
                           systemImage: "checkmark.circle.fill")
                         .font(.callout)
                         .foregroundStyle(.green)
+                        .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text(workspace.rotate.summary)
                         .font(.callout)
                         .foregroundStyle(workspace.rotate.isUnchanged ? .secondary : .primary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                Button("Reset") { change { $0.reset() } }
+                    .disabled(locked || workspace.rotate.isUnchanged)
             }
 
-            Button("Reset") { change { $0.reset() } }
-                .disabled(locked || workspace.rotate.isUnchanged)
-
-            Text(note)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            InspectorNote(note)
         }
-        .padding(16)
     }
 
     private func operationButton(_ operation: RotateOperation) -> some View {
-        ChipButton(label: operation.rawValue, symbol: operation.symbol, selected: false) {
+        Button {
             change { $0.apply(operation) }
+        } label: {
+            Label(operation.rawValue.replacingOccurrences(of: "Rotate ", with: "").replacingOccurrences(of: "Flip ", with: "").capitalized,
+                  systemImage: operation.symbol)
+                .frame(maxWidth: .infinity)
         }
+        .controlSize(.large)
+        .help(operation.rawValue)
     }
 
     private var note: String {
@@ -159,7 +137,7 @@ private struct RotatePreview: View {
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
         }
-        .padding(16)
+        .padding(24)
         // Reloads when the file moves (for example after Save). The old picture stays until the new one is ready.
         .task(id: url) {
             let box = await Task.detached(priority: .userInitiated) {
@@ -189,7 +167,8 @@ private struct RotatePreview: View {
         return ZStack {
             TransparencyGrid()
                 .frame(width: boxWidth * scale, height: boxHeight * scale)
-                .overlay(Rectangle().strokeBorder(Color.primary.opacity(0.3), lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                .shadow(color: .black.opacity(0.18), radius: 10, x: 0, y: 3)
 
             // Turned first, then mirrored left to right, which is the order the final result is made in.
             Image(decorative: image, scale: 1)

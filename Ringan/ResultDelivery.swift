@@ -47,29 +47,46 @@ struct Toast: Identifiable, Equatable {
     let id = UUID()
     let message: String
     var symbol = "checkmark.circle.fill"
+    /// An optional button in the message, such as "Undo".
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
+
+    static func == (lhs: Toast, rhs: Toast) -> Bool { lhs.id == rhs.id }
 }
 
 struct ToastView: View {
     let toast: Toast
+    var dismiss: () -> Void = {}
 
     private var iconColor: Color {
-        toast.symbol.contains("exclamationmark") ? .orange : .green
+        if toast.symbol.contains("exclamationmark") { return .orange }
+        if toast.symbol == "trash" { return .secondary }
+        return .green
     }
 
     var body: some View {
-        Label {
-            Text(toast.message)
-        } icon: {
-            Image(systemName: toast.symbol).foregroundStyle(iconColor)
+        HStack(spacing: 10) {
+            Label {
+                Text(toast.message)
+            } icon: {
+                Image(systemName: toast.symbol).foregroundStyle(iconColor)
+            }
+            .lineLimit(1)
+            .truncationMode(.middle)
+            if let title = toast.actionTitle, let action = toast.action {
+                Button(title) {
+                    action()
+                    dismiss()
+                }
+                .buttonStyle(.borderless)
+                .fontWeight(.semibold)
+                .foregroundStyle(Color.accentColor)
+            }
         }
         .font(.system(size: 13, weight: .medium))
-        .lineLimit(1)
-        .truncationMode(.middle)
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.10)))
-        .shadow(color: .black.opacity(0.22), radius: 10, x: 0, y: 4)
+        .floatingSurface(in: Capsule())
         .padding(.horizontal, 20)
     }
 }
