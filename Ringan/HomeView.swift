@@ -120,29 +120,3 @@ struct HomeView: View {
         }
     }
 }
-
-// MARK: - Previews
-
-#if DEBUG
-private enum HomePreviewData {
-    static let jobs: [JobRecord] = [
-        JobRecord(name: "Kyoto-trip.mov", fileCount: 1, kind: "video", actionTitle: "Compress for web",
-                  actionSymbol: "film", inBytes: 48_200_000, outBytes: 6_100_000),
-        JobRecord(name: "Screenshots (24 files)", fileCount: 24, kind: "image", actionTitle: "Smart optimize",
-                  actionSymbol: "wand.and.stars", inBytes: 31_400_000, outBytes: 9_800_000),
-        JobRecord(name: "Lease-signed.pdf", fileCount: 1, kind: "pdf", actionTitle: "Shrink PDF",
-                  actionSymbol: "doc.richtext", inBytes: 12_900_000, outBytes: 1_400_000),
-    ]
-
-    static func view(targeted: Bool = false, jobs: [JobRecord] = jobs, folders: Int = 1) -> some View {
-        HomeView(isTargeted: targeted, jobs: jobs, totalSavedBytes: jobs.isEmpty ? 0 : 2_410_000_000,
-                 totalFiles: jobs.isEmpty ? 0 : 312, watchedFolders: folders, watchingPaused: false,
-                 notice: nil, choose: {})
-            .frame(width: 820, height: 540)
-    }
-}
-
-#Preview("Home · with history") { HomePreviewData.view() }
-#Preview("Home · drop hover") { HomePreviewData.view(targeted: true) }
-#Preview("Home · first launch") { HomePreviewData.view(jobs: [], folders: 0) }
-#endif
