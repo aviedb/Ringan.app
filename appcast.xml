@@ -2,5 +2,21 @@
 <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
     <channel>
         <title>Ringan</title>
+        <item>
+            <title>1.0.0-beta.1</title>
+            <pubDate>Sun, 06 Dec 2026 06:19:00 +0000</pubDate>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>1</sparkle:version>
+            <sparkle:shortVersionString>1.0.0-beta.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[First beta of Ringan as a downloadable app.
+
+- A setup window shows which Homebrew tools each kind of file needs, and installs them with one command (Help ▸ Set Up Tools…)
+- In-app updates: Ringan checks once a day and installs when nothing is running
+- Signed builds for Apple silicon and Intel
+
+]]></description>
+            <enclosure url="https://github.com/aviedb/Ringan.app/releases/download/v1.0.0-beta.1/Ringan-1.0.0-beta.1.zip" length="9006181" type="application/octet-stream" sparkle:edSignature="RvHveBCZmB7v5dTNAwx+cUNB82FjD1x2WR2Z38d/POaYj5fRZyHuj8gazh6rE7afWwA7RBbDaZFPr3nWdnp5Ag=="/>
+        </item>
     </channel>
 </rss>
