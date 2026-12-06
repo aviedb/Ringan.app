@@ -43,6 +43,7 @@ final class StatusItemController: NSObject, NSWindowDelegate, NSDraggingDestinat
             .environmentObject(context.watcher)
             .environmentObject(context.videoWatcher)
             .environmentObject(context.pdfWatcher)
+            .environmentObject(context.updates)
         let hosting = NSHostingController(rootView: content)
         hosting.sizingOptions = .preferredContentSize
         popover.contentViewController = hosting
@@ -105,6 +106,7 @@ struct MenuBarContent: View {
     @EnvironmentObject private var watcher: WatchManager
     @EnvironmentObject private var videoWatcher: VideoWatchManager
     @EnvironmentObject private var pdfWatcher: PDFWatchManager
+    @EnvironmentObject private var updates: UpdateController
 
     private var statusText: String {
         if watcher.isPaused { return "Folder watching is paused" }
@@ -148,6 +150,13 @@ struct MenuBarContent: View {
                     .toggleStyle(.switch)
                     .controlSize(.small)
                     .help(watcher.isPaused ? "Resume folder watching" : "Pause folder watching")
+            }
+
+            if let version = updates.availableVersion {
+                UpdateAvailableRow(version: version) {
+                    close()
+                    updates.checkForUpdates()
+                }
             }
 
             HStack(alignment: .top, spacing: 8) {

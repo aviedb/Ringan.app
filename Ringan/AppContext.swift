@@ -66,6 +66,8 @@ final class AppContext {
     let backgroundModel = BackgroundModelStore()
     /// Finished runs and the bytes they saved, shown in the empty main window.
     let history = JobHistory()
+    /// In-app updates (Sparkle). Starts checking on its own schedule as soon as it's created.
+    let updates = UpdateController()
     lazy var workspace: Workspace = {
         let workspace = Workspace(app: appState)
         workspace.history = history
@@ -123,6 +125,15 @@ final class AppContext {
             .store(in: &cancellables)
 
         installPasteShortcut()
+    }
+
+    /// True while relaunching would interrupt or lose something: a run in the main window, unsaved results,
+    /// a watched folder in the middle of a file, or the Remove background model downloading.
+    /// Updates wait for this to be false before relaunching.
+    var isBusy: Bool {
+        workspace.isRunning || workspace.hasPendingResults
+            || watcher.isProcessing || videoWatcher.isProcessing || pdfWatcher.isProcessing
+            || backgroundModel.isBusy
     }
 
     // MARK: Paste (⌘V)
@@ -286,6 +297,7 @@ final class AppContext {
                 .environmentObject(pdfWatcher)
                 .environmentObject(backgroundModel)
                 .environmentObject(history)
+                .environmentObject(updates)
             settingsWindow = makeWindow(title: "Ringan Settings",
                                         size: NSSize(width: 780, height: 540),
                                         minSize: NSSize(width: 620, height: 440),

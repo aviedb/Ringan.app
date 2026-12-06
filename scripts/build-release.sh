@@ -39,15 +39,19 @@ BUILD_SETTINGS=(MARKETING_VERSION="$BUNDLE_VERSION" ARCHS="arm64 x86_64" ONLY_AC
 if [ -n "$BUILD_NUMBER" ]; then BUILD_SETTINGS+=(CURRENT_PROJECT_VERSION="$BUILD_NUMBER"); fi
 rm -rf "$DERIVED"
 xcodebuild -project "$ROOT/Ringan.xcodeproj" -scheme Ringan -configuration Release \
-    -derivedDataPath "$DERIVED" "${BUILD_SETTINGS[@]}" build -quiet
+    -destination "generic/platform=macOS" -derivedDataPath "$DERIVED" "${BUILD_SETTINGS[@]}" build -quiet
 
 echo "==> Signing with \"$IDENTITY\""
-# Inside out: anything nested (frameworks, helper apps, XPC services) first, then the app itself.
+# Inside out: anything nested first, then the app itself. Sparkle.framework carries helpers of its own
+# (Autoupdate, Updater.app, Installer.xpc and Downloader.xpc), and each needs the same signature.
+# --preserve-metadata keeps their entitlements (Downloader.xpc needs network access).
 # No secure timestamp: Apple's timestamp server only serves Apple-issued certificates.
 while IFS= read -r -d '' nested; do
-    codesign --force --sign "$IDENTITY" "${KEYCHAIN_ARGS[@]}" --timestamp=none "$nested"
-done < <(find "$APP/Contents" -depth \( -name "*.framework" -o -name "*.xpc" -o -name "*.app" -o -name "*.dylib" \) -print0)
-codesign --force --sign "$IDENTITY" "${KEYCHAIN_ARGS[@]}" --timestamp=none "$APP"
+    codesign --force --sign "$IDENTITY" ${KEYCHAIN_ARGS[@]+"${KEYCHAIN_ARGS[@]}"} --timestamp=none \
+        --preserve-metadata=entitlements "$nested"
+done < <(find "$APP/Contents" -depth ! -type l \( -name "*.framework" -o -name "*.xpc" -o -name "*.app" -o -name "*.dylib" \
+                                                -o \( -name "Autoupdate" -type f \) \) -print0)
+codesign --force --sign "$IDENTITY" ${KEYCHAIN_ARGS[@]+"${KEYCHAIN_ARGS[@]}"} --timestamp=none "$APP"
 
 echo "==> Checking the signature"
 codesign --verify --deep --strict "$APP"

@@ -460,6 +460,7 @@ private struct GeneralTab: View {
     @EnvironmentObject private var videoWatcher: VideoWatchManager
     @EnvironmentObject private var pdfWatcher: PDFWatchManager
     @EnvironmentObject private var history: JobHistory
+    @EnvironmentObject private var updates: UpdateController
     @AppStorage("showMenuBarIcon") private var showMenuBarIcon = true
 
     @State private var confirmClearHistory = false
@@ -541,6 +542,16 @@ private struct GeneralTab: View {
             } footer: {
                 Text("Turning on “Launch at login” also turns off the main window at startup, so Ringan starts quietly in the background.")
             }
+
+            UpdatesSection(checksAutomatically: Binding(get: { updates.automaticallyChecks },
+                                                        set: { updates.automaticallyChecks = $0 }),
+                           downloadsAutomatically: Binding(get: { updates.automaticallyDownloads },
+                                                           set: { updates.automaticallyDownloads = $0 }),
+                           currentVersion: UpdateController.currentVersion,
+                           lastCheck: updates.lastCheck,
+                           availableVersion: updates.availableVersion,
+                           canCheck: updates.canCheckForUpdates,
+                           check: { updates.checkForUpdates() })
 
             Section {
                 Toggle("Show a floating preview while images and videos are processed", isOn: $settings.showFloatingPreview)

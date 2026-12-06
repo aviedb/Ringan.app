@@ -7,6 +7,21 @@
 	<key>LSUIElement</key>
 	<true/>
 
+	<!-- In-app updates (Sparkle, see Updater.swift). The feed is published by the release pipeline to GitHub Pages.
+	     Checks are on by default (no "may Ringan check?" prompt; Settings ▸ General can turn them off), once a day,
+	     and send no system profile: only the app's name and version, in the user agent. -->
+	<key>SUFeedURL</key>
+	<string>https://aviedb.github.io/Ringan.app/appcast.xml</string>
+	<!-- Public half of the update signing key; the private half signs each release (see scripts/). -->
+	<key>SUPublicEDKey</key>
+	<string>RVXyciQ+DkhaX7n96VNggQEuO3dCH7wQy3d4e5Aitc8=</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUScheduledCheckInterval</key>
+	<integer>86400</integer>
+	<key>SUEnableSystemProfiling</key>
+	<false/>
+
 	<!-- Open With, and dropping files or folders on the Dock icon.
 	     "Alternate" keeps Ringan from becoming the default app for any image type. -->
 	<key>CFBundleDocumentTypes</key>

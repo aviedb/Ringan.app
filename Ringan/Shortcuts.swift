@@ -109,6 +109,10 @@ struct RinganCommands: Commands {
     @ObservedObject var workspace: Workspace
 
     var body: some Commands {
+        CommandGroup(after: .appInfo) {
+            Button("Check for Updates…") { AppContext.shared.updates.checkForUpdates() }
+        }
+
         CommandGroup(replacing: .appSettings) {
             Button("Settings…") { AppContext.shared.showSettings() }
                 .keyboardShortcut(",")

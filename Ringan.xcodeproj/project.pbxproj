@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0000000000000000000000D3 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 0000000000000000000000D2 /* Sparkle */; };
 		B2CAFFE2308E4DAE009214B8 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = B2CAFFE1308E4DAA009214B8 /* LICENSE */; };
 /* End PBXBuildFile section */
 
@@ -36,6 +37,7 @@
 		000000000000000130000000 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			files = (
+				0000000000000000000000D3 /* Sparkle in Frameworks */,
 			);
 		};
 /* End PBXFrameworksBuildPhase section */
@@ -80,6 +82,9 @@
 				000000000000000000000010 /* Ringan */,
 			);
 			name = Ringan;
+			packageProductDependencies = (
+				0000000000000000000000D2 /* Sparkle */,
+			);
 			productName = Ringan;
 			productReference = 000000000000000000000120 /* Ringan.app */;
 			productType = "com.apple.product-type.application";
@@ -109,6 +114,9 @@
 			);
 			mainGroup = 000000000000000000000001;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				0000000000000000000000D1 /* XCRemoteSwiftPackageReference "Sparkle" */,
+			);
 			preferredProjectObjectVersion = 90;
 			productRefGroup = 000000000000000000000020 /* Products */;
 			projectDirPath = "";
@@ -370,6 +378,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		0000000000000000000000D1 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.10.1;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		0000000000000000000000D2 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0000000000000000000000D1 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 000000000000000000000000 /* Project object */;
 }
