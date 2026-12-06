@@ -288,7 +288,7 @@ private struct AutomationPage: View {
         HelpSection(title: "Watched folders") {
             HelpParagraph("Ringan can process new files in a folder by itself, with no window open. Add folders in Settings ▸ Watched Folders, and pick what happens to images, videos or PDFs that land there, such as Smart optimize for your Screenshots folder.")
             HelpParagraph("You choose whether the original goes to the Trash or is overwritten, and whether to keep the original when the result isn't smaller. A small card in the corner of the screen shows the progress.")
-            Button("Open Watched Folders…") { AppContext.shared.showSettings() }
+            Button("Open Watched Folders…") { AppContext.shared.showSettings(pane: .folders) }
         }
         HelpSection(title: "The menu bar") {
             HelpParagraph("Click the Ringan icon in the menu bar to see what the watched folders did recently, pause them, or drop files on it: drop images on “Quick optimize” to shrink them in place, or on “Open in Ringan” to edit them in the window.")

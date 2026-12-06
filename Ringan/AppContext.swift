@@ -93,6 +93,7 @@ final class AppContext {
 
     private var mainWindow: NSWindow?
     private var settingsWindow: NSWindow?
+    private var settingsTabs: SettingsTabController?
     private var helpWindow: NSWindow?
     private var toolSetupWindow: NSWindow?
     /// Which topic the Help window shows.
@@ -284,27 +285,61 @@ final class AppContext {
         }
     }
 
-    func showSettings() {
-        if settingsWindow == nil {
-            let root = SettingsView()
-                .environmentObject(appState)
-                .environmentObject(settings)
-                .environmentObject(ruleStore)
-                .environmentObject(watcher)
-                .environmentObject(videoRuleStore)
-                .environmentObject(videoWatcher)
-                .environmentObject(pdfRuleStore)
-                .environmentObject(pdfWatcher)
-                .environmentObject(backgroundModel)
-                .environmentObject(history)
-                .environmentObject(updates)
-            settingsWindow = makeWindow(title: "Ringan Settings",
-                                        size: NSSize(width: 780, height: 540),
-                                        minSize: NSSize(width: 620, height: 440),
-                                        autosaveName: "RinganSettingsWindow",
-                                        content: root)
+    /// The Settings window: native toolbar tabs, one per `SettingsPane`. Opens on the last pane used, or on `pane`.
+    func showSettings(pane: SettingsPane? = nil) {
+        if settingsTabs == nil {
+            let tabs = SettingsTabController()
+            tabs.tabStyle = .toolbar
+            tabs.transitionOptions = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                ? [.allowUserInteraction]
+                : [.crossfade, .allowUserInteraction]
+            for item in SettingsPane.allCases {
+                let hosting = NSHostingController(rootView: settingsEnvironment(SettingsPaneView(pane: item)))
+                hosting.sizingOptions = [.preferredContentSize]
+                hosting.title = item.title
+                let tab = NSTabViewItem(viewController: hosting)
+                tab.label = item.title
+                tab.image = NSImage(systemSymbolName: item.symbol, accessibilityDescription: item.title)
+                tabs.addTabViewItem(tab)
+            }
+            tabs.selectedTabViewItemIndex = UserDefaults.standard.integer(forKey: SettingsTabController.lastPaneKey)
+                .clamped(to: 0...(SettingsPane.allCases.count - 1))
+
+            let window = NSWindow(contentViewController: tabs)
+            window.styleMask = [.titled, .closable, .miniaturizable]
+            window.toolbarStyle = .preference
+            window.isReleasedWhenClosed = false
+            window.collectionBehavior.insert(.moveToActiveSpace)
+            window.isRestorable = false
+            window.center()
+            window.setFrameAutosaveName("RinganSettingsPanes")
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification,
+                                                   object: window,
+                                                   queue: .main) { [weak self] _ in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                    Task { @MainActor in self?.updateActivationPolicy() }
+                }
+            }
+            settingsTabs = tabs
+            settingsWindow = window
         }
+        if let pane { settingsTabs?.selectedTabViewItemIndex = pane.rawValue }
         if let window = settingsWindow { present(window) }
+    }
+
+    private func settingsEnvironment<V: View>(_ view: V) -> some View {
+        view
+            .environmentObject(appState)
+            .environmentObject(settings)
+            .environmentObject(ruleStore)
+            .environmentObject(watcher)
+            .environmentObject(videoRuleStore)
+            .environmentObject(videoWatcher)
+            .environmentObject(pdfRuleStore)
+            .environmentObject(pdfWatcher)
+            .environmentObject(backgroundModel)
+            .environmentObject(history)
+            .environmentObject(updates)
     }
 
     /// The Help window: what Ringan can do, every keyboard shortcut, tips and troubleshooting.
@@ -532,4 +567,18 @@ final class ServicesProvider: NSObject {
                                  error: AutoreleasingUnsafeMutablePointer<NSString?>) {
         AppContext.shared.runQuick(urls(from: pasteboard), action: .metadata)
     }
+}
+
+/// Remembers which Settings pane was open last.
+final class SettingsTabController: NSTabViewController {
+    static let lastPaneKey = "lastSettingsPane"
+
+    override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
+        super.tabView(tabView, didSelect: tabViewItem)
+        UserDefaults.standard.set(selectedTabViewItemIndex, forKey: Self.lastPaneKey)
+    }
+}
+
+private extension Comparable {
+    func clamped(to range: ClosedRange<Self>) -> Self { min(max(self, range.lowerBound), range.upperBound) }
 }

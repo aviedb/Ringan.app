@@ -3,40 +3,6 @@ import AppKit
 
 private let numberFormat = FloatingPointFormatStyle<Double>.number.grouping(.never)
 
-struct PDFFolderRow: View {
-    @Binding var rule: PDFWatchRule
-
-    private var subtitle: String {
-        if rule.task == .optimize { return "Smart optimize · \(rule.optimize.level.rawValue)" }
-        return rule.task.shortTitle
-    }
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "doc.pdf.fill")
-                .font(.system(size: 13))
-                .foregroundStyle(.white)
-                .frame(width: 28, height: 28)
-                .background(rule.enabled ? Color.accentColor : Color.gray.opacity(0.55),
-                            in: RoundedRectangle(cornerRadius: 7))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(rule.folderName)
-                    .lineLimit(1)
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 4)
-            Toggle("", isOn: $rule.enabled)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-        }
-        .padding(.vertical, 3)
-    }
-}
-
 // MARK: - One PDF folder's settings
 
 struct PDFRuleDetail: View {
@@ -99,31 +65,7 @@ struct PDFRuleDetail: View {
     // MARK: Header
 
     private var header: some View {
-        HStack(spacing: 12) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: rule.path))
-                .resizable()
-                .frame(width: 44, height: 44)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(rule.folderName)
-                    .font(.title3.weight(.semibold))
-                    .lineLimit(1)
-                Text(rule.path)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            Spacer(minLength: 8)
-            Toggle("Watching", isOn: $rule.enabled)
-                .toggleStyle(.switch)
-            Button {
-                NSWorkspace.shared.activateFileViewerSelecting([rule.folderURL])
-            } label: {
-                Image(systemName: "magnifyingglass")
-            }
-            .help("Show in Finder")
-        }
-        .padding(16)
+        WatchedFolderHeader(path: rule.path, name: rule.folderName, enabled: $rule.enabled)
     }
 
     // MARK: Options per action
