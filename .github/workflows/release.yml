@@ -1,0 +1,135 @@
+# Publishes a release when a version tag is pushed:
+#
+#   git tag -a v1.2.0 -m "What changed, in Markdown"     (betas: v1.2.0-beta.1)
+#   git push origin v1.2.0
+#
+# The tag message becomes the release notes. Use plain lines and "- " bullets: git drops any line that
+# starts with "#" from a tag message, so Markdown headings disappear.
+#
+# 1. builds, signs and zips Ringan (scripts/build-release.sh),
+# 2. creates the GitHub Release with the zip and the tag message as release notes,
+# 3. adds the update to appcast.xml on the gh-pages branch (GitHub Pages), which installed copies of Ringan
+#    check once a day. From that moment users are offered the update.
+#
+# Secrets (Settings ▸ Secrets and variables ▸ Actions):
+#   SIGNING_P12_BASE64    base64 of the release certificate (.p12), from scripts/make-signing-certificate.sh
+#   SIGNING_P12_PASSWORD  its password
+#   SPARKLE_PRIVATE_KEY   the private update-signing key, exported with Sparkle's `generate_keys -x`
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write   # create the release and push the appcast to gh-pages
+
+concurrency:
+  group: release    # one release at a time, so two runs never race on appcast.xml
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      TAG: ${{ github.ref_name }}
+      FEED_REPO_URL: https://github.com/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check the tag and read its release notes
+        run: |
+          VERSION="${TAG#v}"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::$TAG isn't a version tag. Use v1.2.0, or v1.2.0-beta.1 for a beta."; exit 1
+          fi
+          # actions/checkout can turn an annotated tag into a plain one; fetch the real tag object.
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          if [ "$(git cat-file -t "$TAG")" != tag ]; then
+            echo "::error::$TAG has no message. Delete it and create it with release notes: git tag -a $TAG -m \"What changed\""; exit 1
+          fi
+          git fetch origin main
+          if ! git merge-base --is-ancestor "$TAG" origin/main; then
+            echo "::error::$TAG points at a commit that isn't on main. Release from main only."; exit 1
+          fi
+          git tag -l --format='%(contents)' "$TAG" | sed '/-----BEGIN PGP SIGNATURE-----/,$d' > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "::error::The message of $TAG is empty. It becomes the release notes users see."; exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          if [[ "$VERSION" == *-* ]]; then echo "BETA=1" >> "$GITHUB_ENV"; fi
+          echo "Release notes:"; cat "$RUNNER_TEMP/notes.md"
+
+      - name: Select Xcode 27.2
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app
+
+      - name: Put the signing certificate in a temporary keychain
+        env:
+          SIGNING_P12_BASE64: ${{ secrets.SIGNING_P12_BASE64 }}
+          SIGNING_P12_PASSWORD: ${{ secrets.SIGNING_P12_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "$SIGNING_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/signing.p12" -k "$KEYCHAIN" -P "$SIGNING_P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          rm "$RUNNER_TEMP/signing.p12"
+          echo "SIGNING_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+
+      - name: Build, sign and zip
+        # The build number is this workflow's run number, so it only ever goes up (Sparkle compares it).
+        run: scripts/build-release.sh "$VERSION" "${{ github.run_number }}"
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" "dist/Ringan-$VERSION.zip" \
+            --verify-tag \
+            --title "Ringan $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            ${BETA:+--prerelease}
+
+      - name: Add the update to appcast.xml
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          git fetch origin gh-pages
+          git worktree add "$RUNNER_TEMP/pages" origin/gh-pages
+          mkdir -p "$RUNNER_TEMP/feed"
+          cp "$RUNNER_TEMP/pages/appcast.xml" "$RUNNER_TEMP/feed/appcast.xml"
+          cp "dist/Ringan-$VERSION.zip" "$RUNNER_TEMP/feed/"
+          cp "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/feed/Ringan-$VERSION.md"
+          printf '%s' "$SPARKLE_PRIVATE_KEY" > "$RUNNER_TEMP/sparkle.key"
+          build/release/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_appcast \
+            --ed-key-file "$RUNNER_TEMP/sparkle.key" \
+            --download-url-prefix "$FEED_REPO_URL/releases/download/$TAG/" \
+            --embed-release-notes \
+            --maximum-deltas 0 \
+            ${BETA:+--channel beta} \
+            -o "$RUNNER_TEMP/feed/appcast.xml" \
+            "$RUNNER_TEMP/feed"
+          rm "$RUNNER_TEMP/sparkle.key"
+          cp "$RUNNER_TEMP/feed/appcast.xml" "$RUNNER_TEMP/pages/appcast.xml"
+
+      - name: Publish appcast.xml
+        working-directory: ${{ runner.temp }}/pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add appcast.xml
+          git commit -m "Ringan $VERSION"
+          git push origin HEAD:gh-pages
+
+      - name: Remove the temporary keychain
+        if: always()
+        run: |
+          if [ -n "${SIGNING_KEYCHAIN:-}" ]; then security delete-keychain "$SIGNING_KEYCHAIN" || true; fi
+          rm -f "$RUNNER_TEMP/sparkle.key"

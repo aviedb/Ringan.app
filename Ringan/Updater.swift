@@ -82,6 +82,13 @@ final class UpdateController: NSObject, ObservableObject {
 // MARK: - Sparkle delegates
 
 extension UpdateController: SPUUpdaterDelegate {
+    /// Betas (tags like v1.2.0-beta.1) are published on the "beta" channel. A beta build keeps receiving betas;
+    /// anyone else can opt in with `defaults write love.avied-tias.ringan betaUpdates -bool YES`.
+    func allowedChannels(for updater: SPUUpdater) -> Set<String> {
+        let runningBeta = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)?.contains("-") ?? false
+        return runningBeta || UserDefaults.standard.bool(forKey: "betaUpdates") ? ["beta"] : []
+    }
+
     /// Hold the relaunch while a job runs, a watched folder is mid-file, the model downloads, or results are
     /// waiting to be saved (a relaunch would lose them). Sparkle installs as soon as `install` is called.
     func updater(_ updater: SPUUpdater,

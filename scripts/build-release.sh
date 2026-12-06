@@ -21,8 +21,6 @@ if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
     echo "The version must look like 1.2.0 or 1.2.0-beta.1 (got \"$VERSION\")."
     exit 1
 fi
-# Bundle versions can't carry "-beta.1", so the app itself shows 1.2.0; the tag and zip keep the full name.
-BUNDLE_VERSION="${VERSION%%-*}"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DERIVED="$ROOT/build/release"
@@ -34,7 +32,7 @@ KEYCHAIN_ARGS=()
 if [ -n "${SIGNING_KEYCHAIN:-}" ]; then KEYCHAIN_ARGS=(--keychain "$SIGNING_KEYCHAIN"); fi
 
 echo "==> Building Ringan $VERSION"
-BUILD_SETTINGS=(MARKETING_VERSION="$BUNDLE_VERSION" ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO
+BUILD_SETTINGS=(MARKETING_VERSION="$VERSION" ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO
                 CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=)
 if [ -n "$BUILD_NUMBER" ]; then BUILD_SETTINGS+=(CURRENT_PROJECT_VERSION="$BUILD_NUMBER"); fi
 rm -rf "$DERIVED"
