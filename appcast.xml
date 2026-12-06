@@ -3,6 +3,22 @@
     <channel>
         <title>Ringan</title>
         <item>
+            <title>1.0.0</title>
+            <pubDate>Sun, 06 Dec 2026 06:57:34 +0000</pubDate>
+            <sparkle:version>3</sparkle:version>
+            <sparkle:shortVersionString>1.0.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[First release of Ringan.
+
+- Drop in images, videos or PDFs, pick an action, then copy or save the result. Everything runs on your Mac
+- Watched folders shrink new files as they land, with a floating card showing the result: 48.2 MB → 6.1 MB, 87% smaller
+- A setup window shows which free tools each kind of file needs and how to install them
+- Updates arrive inside the app and wait until nothing is running
+
+]]></description>
+            <enclosure url="https://github.com/aviedb/Ringan.app/releases/download/v1.0.0/Ringan-1.0.0.zip" length="9033679" type="application/octet-stream" sparkle:edSignature="p+wQraBZ9TB9DmEXQV0fhRJhc/3FE7rpdhzP4VZrvR8NJNxurEZOg9BbB3/Fio+P++AMlsJ2gnKelWlby0ZJBw=="/>
+        </item>
+        <item>
             <title>1.0.0-beta.2</title>
             <pubDate>Sun, 06 Dec 2026 06:25:18 +0000</pubDate>
             <sparkle:channel>beta</sparkle:channel>
@@ -15,22 +31,6 @@
 
 ]]></description>
             <enclosure url="https://github.com/aviedb/Ringan.app/releases/download/v1.0.0-beta.2/Ringan-1.0.0-beta.2.zip" length="9006143" type="application/octet-stream" sparkle:edSignature="T5MVmPcrch90Ygvna1uDpLg8ZjGJAPrXGAz0yIuJ6/2Ed58H77jr1jlyKb8RZyp4d+kQA/bJ84rDu/FZwOiWAA=="/>
-        </item>
-        <item>
-            <title>1.0.0-beta.1</title>
-            <pubDate>Sun, 06 Dec 2026 06:19:00 +0000</pubDate>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:version>1</sparkle:version>
-            <sparkle:shortVersionString>1.0.0-beta.1</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[First beta of Ringan as a downloadable app.
-
-- A setup window shows which Homebrew tools each kind of file needs, and installs them with one command (Help ▸ Set Up Tools…)
-- In-app updates: Ringan checks once a day and installs when nothing is running
-- Signed builds for Apple silicon and Intel
-
-]]></description>
-            <enclosure url="https://github.com/aviedb/Ringan.app/releases/download/v1.0.0-beta.1/Ringan-1.0.0-beta.1.zip" length="9006181" type="application/octet-stream" sparkle:edSignature="RvHveBCZmB7v5dTNAwx+cUNB82FjD1x2WR2Z38d/POaYj5fRZyHuj8gazh6rE7afWwA7RBbDaZFPr3nWdnp5Ag=="/>
         </item>
     </channel>
 </rss>
