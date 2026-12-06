@@ -7,16 +7,16 @@
 Drop in images, videos or PDFs, pick an action, then copy or save the result. Everything runs on your Mac and works in batch. Ringan can also live in your menu bar and optimize new files as they land in folders you choose.
 
 <p align="center">
-  <img src="docs/home.jpg" alt="The empty Ringan window: a Choose Files button, and the last three runs with their sizes before and after">
+  <img src="docs/home.png" alt="The empty Ringan window: a Choose Files button, and the last three runs with their sizes before and after">
 </p>
 
 The empty window is the drop target. Under it you see what Ringan has done lately, in numbers: each run's size before and after, and the total space saved.
 
 <p align="center">
-  <img src="docs/actions.jpg" alt="Choosing an action for six images, grouped as Make smaller, Edit, Enhance and Privacy" width="49%">
-  <img src="docs/image-optimize.jpg" alt="Smart optimize result: a before and after slider, 16.1 MB to 2.9 MB for each photo" width="49%">
-  <img src="docs/video-edit.jpg" alt="Video Edit: two clips joined on a timeline, with trim handles and export settings" width="49%">
-  <img src="docs/pdf-to-images.jpg" alt="PDF to images: a grid of pages with the odd pages selected" width="49%">
+  <img src="docs/actions.png" alt="Choosing an action for six images, grouped as Make smaller, Edit, Enhance and Privacy" width="49%">
+  <img src="docs/image-optimize.png" alt="Smart optimize result: a before and after slider, 16.1 MB to 2.9 MB for each photo" width="49%">
+  <img src="docs/video-edit.png" alt="Video Edit: two clips joined on a timeline, with trim handles and export settings" width="49%">
+  <img src="docs/pdf-to-images.png" alt="PDF to images: a grid of pages with the odd pages selected" width="49%">
 </p>
 
 ## Why
