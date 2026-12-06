@@ -1,12 +1,13 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import AppKit
+import QuickLook
 
 struct RootView: View {
     @EnvironmentObject private var app: AppState
     @EnvironmentObject private var workspace: Workspace
     @State private var isTargeted = false
-    @State private var showImporter = false
+    @State private var showCommand = false
 
     /// Images, videos, PDFs and folders. Some video containers (MKV, WebM…) have no system type, so they're added by extension.
     private var importerTypes: [UTType] {
@@ -18,9 +19,9 @@ struct RootView: View {
     var body: some View {
         ZStack(alignment: .top) {
             if workspace.items.isEmpty {
-                DropZoneView(isTargeted: isTargeted) { showImporter = true }
+                DropZoneView(isTargeted: isTargeted) { workspace.requestAddFiles() }
             } else {
-                WorkspaceView { showImporter = true }
+                WorkspaceView()
             }
 
             if app.runner == nil {
@@ -28,42 +29,53 @@ struct RootView: View {
                     .padding(16)
             }
         }
+        .toolbar { toolbarContent }
+        .background(KeyboardShortcutsLayer(addFiles: { workspace.requestAddFiles() }))
         .overlay {
             if isTargeted && !workspace.items.isEmpty {
                 ZStack {
-                    Color.accentColor.opacity(0.12)
+                    Color.accentColor.opacity(0.10)
                     Label("Drop to add more files", systemImage: "plus.circle.fill")
-                        .font(.title2)
-                        .padding(20)
-                        .background(.regularMaterial)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                        .font(.title3.weight(.semibold))
+                        .padding(.horizontal, 22)
+                        .padding(.vertical, 14)
+                        .floatingSurface(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
                 .allowsHitTesting(false)
+                .transition(.opacity)
             }
         }
         .overlay(alignment: .bottom) {
             // Sits just above the bottom bar.
-            if let toast = workspace.toast {
-                ToastView(toast: toast)
+            if let toast = workspace.toast, !workspace.items.isEmpty {
+                ToastView(toast: toast) { workspace.toast = nil }
                     .padding(.bottom, 84)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .allowsHitTesting(false)
+                    .allowsHitTesting(toast.action != nil)
+            }
+        }
+        .overlay(alignment: .top) {
+            // In the empty window the bottom holds the recent runs, so the toast shows at the top instead.
+            if let toast = workspace.toast, workspace.items.isEmpty {
+                ToastView(toast: toast) { workspace.toast = nil }
+                    .padding(.top, 16)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .allowsHitTesting(toast.action != nil)
             }
         }
         .overlay {
             if workspace.escConfirmPending {
                 Label("Press Esc again to clear all files", systemImage: "escape")
-                    .font(.system(size: 17, weight: .semibold))
-                    .padding(.horizontal, 26)
-                    .padding(.vertical, 16)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.primary.opacity(0.10)))
-                    .shadow(color: .black.opacity(0.25), radius: 14, x: 0, y: 5)
+                    .font(.system(size: 16, weight: .semibold))
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 14)
+                    .floatingSurface(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     .allowsHitTesting(false)
             }
         }
         .animation(.easeOut(duration: 0.15), value: workspace.escConfirmPending)
+        .animation(.easeOut(duration: 0.15), value: isTargeted)
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: workspace.toast)
         .dropDestination(for: URL.self) { urls, _ in
             workspace.add(urls)
@@ -71,12 +83,15 @@ struct RootView: View {
         } isTargeted: { targeted in
             isTargeted = targeted
         }
-        .fileImporter(isPresented: $showImporter,
+        .fileImporter(isPresented: $workspace.showFileImporter,
                       allowedContentTypes: importerTypes,
                       allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { workspace.add(urls) }
         }
-        .buttonStyle(AppButtonStyle(.bordered))
+        .quickLookPreview($workspace.quickLookURL)
+        .sheet(isPresented: $showCommand) {
+            CommandSheet(command: workspace.commandPreview)
+        }
         .confirmationDialog(
             "Images, videos and PDFs can't be edited together",
             isPresented: Binding(get: { workspace.pendingDrop != nil },
@@ -105,6 +120,95 @@ struct RootView: View {
         }
     }
 
+    // MARK: Toolbar
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            ActionSwitcher()
+        }
+        // One toolbar item, not two: as two items, a narrow window could overflow just one of them into the »
+        // menu, which changed the free space enough to bring it back, and the toolbar flickered between the two.
+        ToolbarItem(placement: .primaryAction) {
+            ControlGroup {
+                // The empty window has its own Choose Files… button, so the toolbar keeps just the menu there.
+                if !workspace.items.isEmpty {
+                    Button {
+                        workspace.requestAddFiles()
+                    } label: {
+                        Label("Add Files", systemImage: "plus")
+                    }
+                    .disabled(workspace.isRunning)
+                    .help("Add files (⌘O)")
+                }
+
+                Menu {
+                    Button {
+                        workspace.pasteFromClipboard()
+                    } label: {
+                        Label("Paste Files", systemImage: "doc.on.clipboard")
+                    }
+                    .disabled(workspace.isRunning)
+
+                    if !workspace.items.isEmpty {
+                        Button {
+                            workspace.toggleQuickLook()
+                        } label: {
+                            Label("Quick Look", systemImage: "eye")
+                        }
+                        .disabled(workspace.selectedItem == nil)
+
+                        if workspace.hasResults && !workspace.hasPendingResults {
+                            Button {
+                                workspace.revealResults()
+                            } label: {
+                                Label("Show Results in Finder", systemImage: "folder")
+                            }
+                            Button {
+                                workspace.continueWithResults()
+                            } label: {
+                                Label("Keep Editing Results", systemImage: "arrow.uturn.forward")
+                            }
+                            .disabled(workspace.isRunning)
+                        }
+
+                        if !workspace.commandPreview.isEmpty {
+                            Button {
+                                showCommand = true
+                            } label: {
+                                Label("Show Command…", systemImage: "terminal")
+                            }
+                        }
+
+                        Divider()
+                        Button(role: .destructive) {
+                            workspace.clearAll(undoable: true)
+                        } label: {
+                            Label("Clear All Files", systemImage: "trash")
+                        }
+                        .disabled(workspace.isRunning)
+                    }
+
+                    Divider()
+                    Button {
+                        AppContext.shared.showHelp()
+                    } label: {
+                        Label("Ringan Help", systemImage: "questionmark.circle")
+                    }
+                    Button {
+                        AppContext.shared.showSettings()
+                    } label: {
+                        Label("Settings…", systemImage: "gearshape")
+                    }
+                } label: {
+                    Label("More", systemImage: "ellipsis.circle")
+                }
+                .help("More")
+            }
+            .fixedSize()
+        }
+    }
+
     /// "Add 2 videos", or "Switch to 2 videos (replaces the current files)".
     private func choiceTitle(for kind: MediaKind, count: Int) -> String {
         let noun: String
@@ -120,301 +224,296 @@ struct RootView: View {
     }
 }
 
-// MARK: - Empty state: the big drop zone
+// MARK: - Empty state
 
+/// Feeds the empty window (HomeView) with the real history, watched folders and notice.
 private struct DropZoneView: View {
     let isTargeted: Bool
     let choose: () -> Void
     @EnvironmentObject private var workspace: Workspace
+    @EnvironmentObject private var history: JobHistory
+    @ObservedObject private var imageRules = AppContext.shared.ruleStore
+    @ObservedObject private var videoRules = AppContext.shared.videoRuleStore
+    @ObservedObject private var pdfRules = AppContext.shared.pdfRuleStore
+    @ObservedObject private var watcher = AppContext.shared.watcher
+
+    private var watchedFolders: Int {
+        imageRules.rules.filter(\.enabled).count
+            + videoRules.rules.filter(\.enabled).count
+            + pdfRules.rules.filter(\.enabled).count
+    }
 
     var body: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "photo.on.rectangle.angled")
-                .font(.system(size: 64))
-                .foregroundStyle(isTargeted ? Color.accentColor : Color.secondary)
-            Text("Drop images, videos or PDFs here")
-                .font(.largeTitle.weight(.semibold))
-                .multilineTextAlignment(.center)
-            Text("Images: JPG, PNG, HEIC, WebP, TIFF, BMP. Videos: MP4, MOV, MKV, WebM, AVI and more. PDFs: PDF. You can also drop a folder, or paste with ⌘V.")
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 520)
-            HStack(spacing: 10) {
-                Button("Choose files…", action: choose)
-                Button {
-                    workspace.pasteFromClipboard()
-                } label: {
-                    Label("Paste", systemImage: "doc.on.clipboard")
-                }
-                .help("Add the images or videos on the clipboard (⌘V)")
-            }
-            .controlSize(.large)
-            .padding(.top, 6)
-            if let notice = workspace.notice {
-                Text(notice)
-                    .font(.callout)
-                    .foregroundStyle(.orange)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 520)
-            }
-        }
-        // Keep the text inside the dashed border, even in a small window.
-        .padding(.horizontal, 56)
-        .padding(.vertical, 40)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(isTargeted ? Color.accentColor.opacity(0.08) : Color.clear)
-        .overlay(
-            RoundedRectangle(cornerRadius: 24)
-                .strokeBorder(isTargeted ? Color.accentColor : Color.secondary.opacity(0.45),
-                              style: StrokeStyle(lineWidth: 3, dash: [12, 8]))
-                .padding(28)
-        )
+        // With history turned off in Settings, the window shows none of it.
+        HomeView(isTargeted: isTargeted,
+                 jobs: history.isEnabled ? history.jobs : [],
+                 totalSavedBytes: history.isEnabled ? history.totalSavedBytes : 0,
+                 totalFiles: history.isEnabled ? history.totalFiles : 0,
+                 watchedFolders: watchedFolders,
+                 watchingPaused: watcher.isPaused,
+                 notice: workspace.notice,
+                 choose: choose)
     }
 }
 
-// MARK: - Workspace: sidebar + main panel + run bar
+// MARK: - Workspace: file list + action + bottom bar
 
-/// Wide windows get the image list as a sidebar. Narrow windows (for example a window tiled into a
-/// quarter of the screen) get a compact thumbnail strip on top instead, so nothing is cut off.
+/// The file list in a sidebar, the action in the middle, and the bottom bar. In a narrow window (or when the
+/// sidebar is hidden) a strip of thumbnails sits on top instead, so nothing is cut off.
 private struct WorkspaceView: View {
-    let addMore: () -> Void
-    private let sidebarThreshold: CGFloat = 860
+    @EnvironmentObject private var workspace: Workspace
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
     var body: some View {
         GeometryReader { geometry in
-            if geometry.size.width >= sidebarThreshold {
-                HStack(spacing: 0) {
-                    SidebarView(addMore: addMore)
-                        .frame(width: 300)
-                    Divider()
-                    mainColumn
-                }
-            } else {
+            NavigationSplitView(columnVisibility: $columnVisibility) {
+                FileListSidebar()
+                    .navigationSplitViewColumnWidth(min: 220, ideal: 270, max: 380)
+            } detail: {
                 VStack(spacing: 0) {
-                    CompactImageStrip(addMore: addMore)
-                    Divider()
-                    mainColumn
-                }
-            }
-        }
-    }
-
-    private var mainColumn: some View {
-        VStack(spacing: 0) {
-            MainPanel()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Divider()
-            RunBar()
-        }
-    }
-}
-
-private struct SidebarView: View {
-    let addMore: () -> Void
-    @EnvironmentObject private var workspace: Workspace
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text(workspace.countText)
-                    .font(.headline)
-                Spacer()
-                Button("Add…", action: addMore)
-                    .disabled(workspace.isRunning)
-                Button("Paste") { workspace.pasteFromClipboard() }
-                    .disabled(workspace.isRunning)
-                Button("Clear") { workspace.clearAll() }
-                    .disabled(workspace.isRunning)
-            }
-            .padding(12)
-
-            if let notice = workspace.notice {
-                Text(notice)
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 6)
-            }
-
-            Divider()
-
-            ScrollView {
-                LazyVStack(spacing: 4) {
-                    ForEach(workspace.items) { item in
-                        ImageRow(item: item,
-                                 selected: item.id == workspace.selectedID,
-                                 locked: workspace.isRunning)
+                    if columnVisibility == .detailOnly {
+                        CompactFileStrip()
+                        Divider()
+                    }
+                    MainPanel()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if workspace.hasAction {
+                        Divider()
+                        RunBar()
                     }
                 }
-                .padding(8)
+            }
+            .onChange(of: geometry.size.width < 760, initial: true) { _, narrow in
+                columnVisibility = narrow ? .detailOnly : .all
             }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
     }
 }
 
-private struct ImageRow: View {
+// MARK: - Sidebar
+
+private struct FileListSidebar: View {
+    @EnvironmentObject private var workspace: Workspace
+
+    private var selection: Binding<UUID?> {
+        Binding(get: { workspace.selectedID },
+                set: { if let id = $0 { workspace.select(id) } })
+    }
+
+    var body: some View {
+        List(selection: selection) {
+            Section {
+                ForEach(workspace.items) { item in
+                    FileRow(item: item, locked: workspace.isRunning)
+                        .tag(item.id)
+                        .contextMenu { contextMenu(for: item) }
+                }
+            } header: {
+                HStack {
+                    Text(workspace.countText)
+                    Spacer()
+                }
+            } footer: {
+                if let notice = workspace.notice {
+                    Label(notice, systemImage: "exclamationmark.circle")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .padding(.top, 4)
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .onDeleteCommand {
+            if !workspace.isRunning { workspace.removeSelected() }
+        }
+        .onKeyPress(.space) {
+            // In video Edit, Space plays and pauses the edit instead (⌘Y still opens Quick Look).
+            if workspace.activeKind == .video && workspace.videoAction == .edit { return .ignored }
+            workspace.toggleQuickLook()
+            return .handled
+        }
+    }
+
+    @ViewBuilder
+    private func contextMenu(for item: ImageItem) -> some View {
+        Button("Quick Look") {
+            workspace.select(item.id)
+            workspace.toggleQuickLook()
+        }
+        Button("Show Original in Finder") { workspace.reveal(item.url) }
+        if let result = resultURL(of: item) {
+            Button("Show Result in Finder") { workspace.reveal(result) }
+        }
+        Divider()
+        Button("Remove from List", role: .destructive) { workspace.remove(item.id) }
+            .disabled(workspace.isRunning)
+    }
+}
+
+private struct FileRow: View {
     let item: ImageItem
-    let selected: Bool
     let locked: Bool
     @EnvironmentObject private var workspace: Workspace
     @State private var hovering = false
 
     private var subtitle: String {
-        var parts: [String] = []
-        if let size = item.pixelSize {
-            parts.append("\(Int(size.width))×\(Int(size.height))")
+        switch item.status {
+        case .running(let message): return message
+        case .done(_, let inBytes, let outBytes, _): return "\(formatBytes(inBytes)) → \(formatBytes(outBytes))"
+        case .skipped(let message), .failed(let message): return message
+        case .idle:
+            var parts: [String] = []
+            if let size = item.pixelSize { parts.append("\(Int(size.width))×\(Int(size.height))") }
+            if let info = item.video { parts.append(formatDuration(info.duration)) }
+            parts.append(formatBytes(item.byteSize))
+            return parts.joined(separator: " · ")
         }
-        if let info = item.video { parts.append(formatDuration(info.duration)) }
-        parts.append(formatBytes(item.byteSize))
-        return parts.joined(separator: " · ")
     }
 
     var body: some View {
         HStack(spacing: 10) {
-            thumbnail
+            FileThumbnail(item: item, size: 38)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.name)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text(subtitle)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
-                statusView
+                    .foregroundStyle(subtitleColor)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
             Spacer(minLength: 0)
-            Button {
-                workspace.remove(item.id)
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .bold))
-                    .frame(width: 22, height: 22)
+            if hovering && !locked {
+                Button {
+                    workspace.remove(item.id)
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Remove from the list (⌫)")
+                .accessibilityLabel("Remove \(item.name)")
+            } else {
+                StatusBadge(item: item)
             }
-            .buttonStyle(AppButtonStyle(.icon))
-            .disabled(locked)
-            .help("Remove from the list")
         }
-        .padding(8)
-        .background(selected ? Color.accentColor.opacity(0.15)
-                    : (hovering ? Color.primary.opacity(0.06) : Color.clear))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .padding(.vertical, 2)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .pointerCursor()
-        .onTapGesture { workspace.select(item.id) }
+        .help(helpText)
+        .accessibilityElement(children: .combine)
     }
 
-    private var thumbnail: some View {
+    private var subtitleColor: Color {
+        switch item.status {
+        case .failed: return .red
+        case .skipped: return .orange
+        default: return .secondary
+        }
+    }
+
+    private var helpText: String {
+        switch item.status {
+        case .failed(let message), .skipped(let message): return "\(item.name)\n\(message)"
+        default: return item.name
+        }
+    }
+}
+
+/// A file's small picture, with a play mark on videos.
+struct FileThumbnail: View {
+    let item: ImageItem
+    var size: CGFloat = 38
+
+    var body: some View {
         ZStack {
             if let image = item.thumbnail {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFill()
             } else {
-                Rectangle().fill(Color.secondary.opacity(0.2))
-                if item.kind == .video {
-                    Image(systemName: "film").foregroundStyle(.secondary)
-                } else if item.kind == .pdf {
-                    Image(systemName: "doc.pdf").foregroundStyle(.secondary)
-                }
+                Rectangle().fill(Color.secondary.opacity(0.15))
+                Image(systemName: item.kind == .video ? "film" : (item.kind == .pdf ? "doc.richtext" : "photo"))
+                    .foregroundStyle(.secondary)
             }
         }
-        .frame(width: 48, height: 48)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.2, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: size * 0.2, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
         .overlay(alignment: .bottomTrailing) {
             if item.kind == .video {
                 Image(systemName: "play.circle.fill")
-                    .font(.system(size: 14))
+                    .font(.system(size: 12))
                     .foregroundStyle(.white, .black.opacity(0.55))
                     .padding(2)
             }
         }
+        .accessibilityHidden(true)
     }
+}
 
-    @ViewBuilder
-    private var statusView: some View {
+/// One small sign on the right of a row: working, how much smaller, skipped or failed.
+struct StatusBadge: View {
+    let item: ImageItem
+
+    var body: some View {
         switch item.status {
         case .idle:
             EmptyView()
-        case .running(let message):
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    if item.progress == nil { ProgressView().controlSize(.small) }
-                    Text(message).font(.caption).foregroundStyle(.secondary)
-                }
-                if let progress = item.progress {
-                    ProgressView(value: progress)
-                        .progressViewStyle(.linear)
-                        .controlSize(.small)
-                }
+        case .running:
+            if let progress = item.progress {
+                ProgressView(value: progress)
+                    .progressViewStyle(.circular)
+                    .controlSize(.small)
+            } else {
+                ProgressView().controlSize(.small)
             }
-        case .done(let output, let inBytes, let outBytes, let note):
-            VStack(alignment: .leading, spacing: 2) {
-                let detail = note.isEmpty ? "" : " · \(note)"
-                Text("✓ \(formatBytes(inBytes)) → \(formatBytes(outBytes))\(detail)")
-                    .font(.caption)
-                    .foregroundStyle(.green)
-                    .lineLimit(2)
-                if workspace.isStaged(item.id) {
-                    Text("Not saved yet")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Button("Reveal in Finder") { workspace.reveal(output) }
-                        .buttonStyle(AppButtonStyle(.link))
-                        .font(.caption)
-                }
+        case .done(_, let inBytes, let outBytes, _):
+            if outBytes < inBytes {
+                SavingsPill(inBytes: inBytes, outBytes: outBytes)
+            } else {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                    .accessibilityLabel("Done")
             }
-        case .skipped(let message):
-            Text(message)
-                .font(.caption)
-                .foregroundStyle(.orange)
-                .lineLimit(3)
-        case .failed(let message):
-            Text(message)
-                .font(.caption)
-                .foregroundStyle(.red)
-                .lineLimit(4)
-                .textSelection(.enabled)
+        case .skipped:
+            Image(systemName: "minus.circle.fill").foregroundStyle(.orange)
+                .accessibilityLabel("Skipped")
+        case .failed:
+            Image(systemName: "exclamationmark.octagon.fill").foregroundStyle(.red)
+                .accessibilityLabel("Failed")
         }
     }
 }
 
-// MARK: - Compact image strip (narrow windows)
+// MARK: - Compact strip (narrow windows, or with the sidebar hidden)
 
-private struct CompactImageStrip: View {
-    let addMore: () -> Void
+private struct CompactFileStrip: View {
     @EnvironmentObject private var workspace: Workspace
-
-    private var countText: String { workspace.countText }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Text(countText).font(.subheadline.weight(.semibold))
+                Text(workspace.countText).font(.subheadline.weight(.semibold))
+                if let item = workspace.selectedItem {
+                    Text(item.name)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
                 if let notice = workspace.notice {
                     Text(notice)
                         .font(.caption)
                         .foregroundStyle(.orange)
                         .lineLimit(1)
                 }
-                Spacer(minLength: 4)
-                Button("Add…", action: addMore)
-                    .controlSize(.small)
-                    .disabled(workspace.isRunning)
-                Button("Paste") { workspace.pasteFromClipboard() }
-                    .controlSize(.small)
-                    .disabled(workspace.isRunning)
-                Button("Clear") { workspace.clearAll() }
-                    .controlSize(.small)
-                    .disabled(workspace.isRunning)
+                Spacer(minLength: 0)
             }
 
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 10) {
+                LazyHStack(spacing: 8) {
                     ForEach(workspace.items) { item in
                         CompactThumb(item: item,
                                      selected: item.id == workspace.selectedID,
@@ -423,43 +522,11 @@ private struct CompactImageStrip: View {
                 }
                 .padding(.vertical, 2)
             }
-            .frame(height: 68)
-
-            if let item = workspace.selectedItem {
-                Text(summary(for: item))
-                    .font(.caption)
-                    .foregroundStyle(color(for: item))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
+            .frame(height: 60)
         }
-        .padding(10)
-        .background(Color(nsColor: .windowBackgroundColor))
-    }
-
-    private func summary(for item: ImageItem) -> String {
-        var parts = [item.name]
-        if let size = item.pixelSize { parts.append("\(Int(size.width))×\(Int(size.height))") }
-        if let info = item.video { parts.append(formatDuration(info.duration)) }
-        parts.append(formatBytes(item.byteSize))
-        switch item.status {
-        case .idle: break
-        case .running(let message): parts.append(message)
-        case .done(_, let inBytes, let outBytes, let note):
-            parts.append("✓ \(formatBytes(inBytes)) → \(formatBytes(outBytes))" + (note.isEmpty ? "" : " · \(note)"))
-        case .skipped(let message): parts.append(message)
-        case .failed(let message): parts.append(message)
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    private func color(for item: ImageItem) -> Color {
-        switch item.status {
-        case .done: return .green
-        case .skipped: return .orange
-        case .failed: return .red
-        default: return .secondary
-        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.bar)
     }
 }
 
@@ -469,67 +536,31 @@ private struct CompactThumb: View {
     let locked: Bool
     @EnvironmentObject private var workspace: Workspace
 
-    /// The whole control is 64×64. The picture sits in the bottom-left 56×56, and the remove button sits in
-    /// the top-right corner INSIDE those bounds. (A button placed partly outside its container can't be
-    /// clicked there, which is why the old corner only worked in its lower-left part.)
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            ZStack(alignment: .bottomTrailing) {
-                thumbnail
-                    .frame(width: 56, height: 56)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8)
-                            .strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.12),
-                                          lineWidth: selected ? 2.5 : 1)
-                    )
-                badge
+        FileThumbnail(item: item, size: 52)
+            .overlay(
+                RoundedRectangle(cornerRadius: 52 * 0.2, style: .continuous)
+                    .strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2.5)
+            )
+            .overlay(alignment: .bottomTrailing) {
+                badge.padding(2)
             }
-            .overlay(alignment: .topLeading) {
-                if item.kind == .video {
-                    Image(systemName: "play.circle.fill")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.white, .black.opacity(0.55))
-                        .padding(3)
-                }
-            }
+            .padding(3)
             .contentShape(Rectangle())
-            .pointerCursor()
             .onTapGesture { workspace.select(item.id) }
-            .padding(.top, 8)
-            .padding(.trailing, 8)
-
-            if !locked {
-                Button {
-                    workspace.remove(item.id)
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 17))
-                        .foregroundStyle(.white, Color.black.opacity(0.75))
-                        .background(Circle().fill(Color.white.opacity(0.95)).padding(2))
-                        .frame(width: 24, height: 24)
+            .pointerCursor()
+            .contextMenu {
+                Button("Quick Look") {
+                    workspace.select(item.id)
+                    workspace.toggleQuickLook()
                 }
-                .buttonStyle(AppButtonStyle(.icon))
-                .help("Remove")
+                Button("Remove from List", role: .destructive) { workspace.remove(item.id) }
+                    .disabled(locked)
             }
-        }
-        .frame(width: 64, height: 64)
-        .contextMenu {
-            Button("Remove") { workspace.remove(item.id) }
-                .disabled(locked)
-        }
-        .help(item.name)
-    }
-
-    @ViewBuilder
-    private var thumbnail: some View {
-        if let image = item.thumbnail {
-            Image(nsImage: image)
-                .resizable()
-                .scaledToFill()
-        } else {
-            Rectangle().fill(Color.secondary.opacity(0.2))
-        }
+            .help(item.name)
+            .accessibilityElement()
+            .accessibilityLabel(item.name)
+            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 
     @ViewBuilder
@@ -549,29 +580,45 @@ private struct CompactThumb: View {
     }
 }
 
-// MARK: - Banner when magick can't be found
+// MARK: - Notices
 
 private struct MagickMissingBanner: View {
     @EnvironmentObject private var app: AppState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(app.problem ?? "Looking for ImageMagick…", systemImage: "exclamationmark.triangle.fill")
+        CalloutBanner(symbol: "exclamationmark.triangle.fill",
+                      title: app.problem ?? "Looking for ImageMagick…",
+                      message: "Ringan's image tools use ImageMagick. Install it with Homebrew, or point Ringan at your copy:",
+                      command: "brew install imagemagick") {
+            Button("Choose magick…") { app.chooseExecutable() }
+            Button("Check Again") { Task { await app.refresh() } }
+        }
+        .frame(maxWidth: 560)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Metrics.cornerRadius, style: .continuous))
+        .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
+    }
+}
+
+/// The ImageMagick command the current action runs, to learn from or reuse in Terminal.
+private struct CommandSheet: View {
+    let command: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label("Command for the selected image", systemImage: "terminal")
                 .font(.headline)
-            Text("Install it with Homebrew, or point the app at your copy:")
+            Text("This is the ImageMagick command Ringan runs. You can copy it to reuse in Terminal.")
+                .font(.callout)
                 .foregroundStyle(.secondary)
-            Text("brew install imagemagick")
-                .font(.system(.body, design: .monospaced))
-                .textSelection(.enabled)
+            CopyableCommand(command: command)
             HStack {
-                Button("Choose magick…") { app.chooseExecutable() }
-                Button("Check again") { Task { await app.refresh() } }
+                Spacer()
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(16)
-        .frame(maxWidth: 520, alignment: .leading)
-        .background(.regularMaterial)
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.orange.opacity(0.6)))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .padding(20)
+        .frame(width: 520)
     }
 }

@@ -3,118 +3,7 @@ import AppKit
 
 private let numberFormat = FloatingPointFormatStyle<Double>.number.grouping(.never)
 
-// MARK: - Video folders tab
-
-struct VideoFoldersTab: View {
-    @EnvironmentObject private var store: VideoRuleStore
-    @State private var selection: UUID?
-
-    var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-                .frame(width: 250)
-            Divider()
-            detail
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-
-    // MARK: Sidebar
-
-    private var sidebar: some View {
-        VStack(spacing: 0) {
-            if store.rules.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "film.stack")
-                        .font(.system(size: 30))
-                        .foregroundStyle(.tertiary)
-                    Text("No video folders yet")
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                List(selection: $selection) {
-                    ForEach($store.rules) { $rule in
-                        VideoFolderRow(rule: $rule)
-                            .tag(rule.id)
-                            .contextMenu {
-                                Button("Show in Finder") {
-                                    NSWorkspace.shared.activateFileViewerSelecting([rule.folderURL])
-                                }
-                                Button("Remove", role: .destructive) { remove(rule.id) }
-                            }
-                    }
-                }
-                .listStyle(.sidebar)
-            }
-
-            Divider()
-
-            HStack(spacing: 0) {
-                SidebarButton(symbol: "plus", help: "Add a folder to watch for videos") { addFolder() }
-                SidebarButton(symbol: "minus", help: "Remove the selected folder") {
-                    if let id = selection { remove(id) }
-                }
-                .disabled(selection == nil)
-                Spacer()
-            }
-            .padding(.horizontal, 6)
-            .frame(height: 32)
-            .background(.bar)
-        }
-    }
-
-    // MARK: Detail
-
-    @ViewBuilder
-    private var detail: some View {
-        if let index = store.rules.firstIndex(where: { $0.id == selection }) {
-            VideoRuleDetail(rule: $store.rules[index])
-        } else {
-            VStack(spacing: 12) {
-                Image(systemName: "film")
-                    .font(.system(size: 44))
-                    .foregroundStyle(.tertiary)
-                Text(store.rules.isEmpty ? "Optimize videos automatically" : "Select a folder")
-                    .font(.title3.weight(.semibold))
-                Text("New videos that land in a watched folder are processed in the background, one at a time, with a progress card in the corner of your screen. Video folders are separate from image folders.")
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 360)
-                Button {
-                    addFolder()
-                } label: {
-                    Label("Add Folder…", systemImage: "plus")
-                }
-                .buttonStyle(AppButtonStyle(.prominent))
-                .controlSize(.large)
-                .padding(.top, 4)
-            }
-            .padding(32)
-        }
-    }
-
-    // MARK: Actions
-
-    private func addFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.canCreateDirectories = true
-        panel.prompt = "Watch"
-        panel.message = "Choose a folder to watch for new videos"
-        if panel.runModal() == .OK, let url = panel.url {
-            selection = store.addFolder(url)
-        }
-    }
-
-    private func remove(_ id: UUID) {
-        store.rules.removeAll { $0.id == id }
-        if selection == id { selection = nil }
-    }
-}
-
-private struct VideoFolderRow: View {
+struct VideoFolderRow: View {
     @Binding var rule: VideoWatchRule
 
     private var subtitle: String {
@@ -150,7 +39,7 @@ private struct VideoFolderRow: View {
 
 // MARK: - One video folder's settings
 
-private struct VideoRuleDetail: View {
+struct VideoRuleDetail: View {
     @Binding var rule: VideoWatchRule
     @EnvironmentObject private var watcher: VideoWatchManager
 

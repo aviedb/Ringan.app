@@ -8,31 +8,38 @@ struct SettingsView: View {
     var body: some View {
         TabView {
             WatchedFoldersTab()
-                .tabItem { Label("Image Folders", systemImage: "photo") }
-            VideoFoldersTab()
-                .tabItem { Label("Video Folders", systemImage: "film") }
-            PDFFoldersTab()
-                .tabItem { Label("PDF Folders", systemImage: "doc.pdf") }
+                .tabItem { Label("Watched Folders", systemImage: "folder.badge.gearshape") }
             GeneralTab()
                 .tabItem { Label("General", systemImage: "gearshape") }
             BackgroundModelSettingsTab()
                 .tabItem { Label("Models", systemImage: "cpu") }
         }
         .frame(minWidth: 600, minHeight: 420)
-        .buttonStyle(AppButtonStyle(.bordered))
     }
 }
 
-// MARK: - Watched folders
+// MARK: - Watched folders (images, videos and PDFs in one list)
+
+private enum FolderSelection: Hashable {
+    case image(UUID)
+    case video(UUID)
+    case pdf(UUID)
+}
 
 private struct WatchedFoldersTab: View {
-    @EnvironmentObject private var store: RuleStore
-    @State private var selection: UUID?
+    @EnvironmentObject private var imageStore: RuleStore
+    @EnvironmentObject private var videoStore: VideoRuleStore
+    @EnvironmentObject private var pdfStore: PDFRuleStore
+    @State private var selection: FolderSelection?
+
+    private var isEmpty: Bool {
+        imageStore.rules.isEmpty && videoStore.rules.isEmpty && pdfStore.rules.isEmpty
+    }
 
     var body: some View {
         HStack(spacing: 0) {
             sidebar
-                .frame(width: 250)
+                .frame(width: 260)
             Divider()
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -43,26 +50,43 @@ private struct WatchedFoldersTab: View {
 
     private var sidebar: some View {
         VStack(spacing: 0) {
-            if store.rules.isEmpty {
+            if isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "folder.badge.plus")
                         .font(.system(size: 30))
                         .foregroundStyle(.tertiary)
-                    Text("No folders yet")
+                    Text("No watched folders yet")
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(selection: $selection) {
-                    ForEach($store.rules) { $rule in
-                        FolderRow(rule: $rule)
-                            .tag(rule.id)
-                            .contextMenu {
-                                Button("Show in Finder") {
-                                    NSWorkspace.shared.activateFileViewerSelecting([rule.folderURL])
-                                }
-                                Button("Remove", role: .destructive) { remove(rule.id) }
+                    if !imageStore.rules.isEmpty {
+                        Section("Images") {
+                            ForEach($imageStore.rules) { $rule in
+                                FolderRow(rule: $rule)
+                                    .tag(FolderSelection.image(rule.id))
+                                    .contextMenu { menu(for: rule.folderURL, selection: .image(rule.id)) }
                             }
+                        }
+                    }
+                    if !videoStore.rules.isEmpty {
+                        Section("Videos") {
+                            ForEach($videoStore.rules) { $rule in
+                                VideoFolderRow(rule: $rule)
+                                    .tag(FolderSelection.video(rule.id))
+                                    .contextMenu { menu(for: rule.folderURL, selection: .video(rule.id)) }
+                            }
+                        }
+                    }
+                    if !pdfStore.rules.isEmpty {
+                        Section("PDFs") {
+                            ForEach($pdfStore.rules) { $rule in
+                                PDFFolderRow(rule: $rule)
+                                    .tag(FolderSelection.pdf(rule.id))
+                                    .contextMenu { menu(for: rule.folderURL, selection: .pdf(rule.id)) }
+                            }
+                        }
                     }
                 }
                 .listStyle(.sidebar)
@@ -70,11 +94,20 @@ private struct WatchedFoldersTab: View {
 
             Divider()
 
-            // Two identical buttons, like a native source-list footer.
             HStack(spacing: 0) {
-                SidebarButton(symbol: "plus", help: "Add a folder to watch") { addFolder() }
-                SidebarButton(symbol: "minus", help: "Remove the selected folder") {
-                    if let id = selection { remove(id) }
+                Menu {
+                    addButtons
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(width: 30, height: 24)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Watch a folder")
+                SidebarButton(symbol: "minus", help: "Stop watching the selected folder") {
+                    if let selection { remove(selection) }
                 }
                 .disabled(selection == nil)
                 Spacer()
@@ -85,53 +118,91 @@ private struct WatchedFoldersTab: View {
         }
     }
 
+    @ViewBuilder
+    private var addButtons: some View {
+        Button("Image Folder…") { addFolder(.image) }
+        Button("Video Folder…") { addFolder(.video) }
+        Button("PDF Folder…") { addFolder(.pdf) }
+    }
+
+    @ViewBuilder
+    private func menu(for url: URL, selection: FolderSelection) -> some View {
+        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+        Button("Stop Watching", role: .destructive) { remove(selection) }
+    }
+
     // MARK: Detail
 
     @ViewBuilder
     private var detail: some View {
-        if let index = store.rules.firstIndex(where: { $0.id == selection }) {
-            RuleDetail(rule: $store.rules[index])
-        } else {
-            VStack(spacing: 12) {
-                Image(systemName: "photo.on.rectangle.angled")
-                    .font(.system(size: 44))
-                    .foregroundStyle(.tertiary)
-                Text(store.rules.isEmpty ? "Optimize images automatically" : "Select a folder")
-                    .font(.title3.weight(.semibold))
-                Text("New images that land in a watched folder are optimized in the background, with no window needed.")
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 340)
-                Button {
-                    addFolder()
-                } label: {
-                    Label("Add Folder…", systemImage: "plus")
-                }
-                .buttonStyle(AppButtonStyle(.prominent))
-                .controlSize(.large)
-                .padding(.top, 4)
-            }
-            .padding(32)
+        switch selection {
+        case .image(let id)?:
+            if let index = imageStore.rules.firstIndex(where: { $0.id == id }) {
+                RuleDetail(rule: $imageStore.rules[index])
+            } else { placeholder }
+        case .video(let id)?:
+            if let index = videoStore.rules.firstIndex(where: { $0.id == id }) {
+                VideoRuleDetail(rule: $videoStore.rules[index])
+            } else { placeholder }
+        case .pdf(let id)?:
+            if let index = pdfStore.rules.firstIndex(where: { $0.id == id }) {
+                PDFRuleDetail(rule: $pdfStore.rules[index])
+            } else { placeholder }
+        case nil:
+            placeholder
         }
+    }
+
+    private var placeholder: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "folder.badge.gearshape")
+                .font(.system(size: 44, weight: .light))
+                .foregroundStyle(.tertiary)
+            Text(isEmpty ? "Process new files automatically" : "Select a folder")
+                .font(.title3.weight(.semibold))
+            Text("New images, videos or PDFs that land in a watched folder are processed in the background, with no window needed. A small card in the corner of the screen shows the progress.")
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 380)
+            HStack(spacing: 8) {
+                Button("Image Folder…") { addFolder(.image) }
+                Button("Video Folder…") { addFolder(.video) }
+                Button("PDF Folder…") { addFolder(.pdf) }
+            }
+            .controlSize(.large)
+            .padding(.top, 4)
+        }
+        .padding(32)
     }
 
     // MARK: Actions
 
-    private func addFolder() {
+    private func addFolder(_ kind: MediaKind) {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.prompt = "Watch"
-        panel.message = "Choose a folder to watch for new images"
-        if panel.runModal() == .OK, let url = panel.url {
-            selection = store.addFolder(url)
+        switch kind {
+        case .image: panel.message = "Choose a folder to watch for new images"
+        case .video: panel.message = "Choose a folder to watch for new videos"
+        case .pdf: panel.message = "Choose a folder to watch for new PDFs"
+        }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        switch kind {
+        case .image: selection = .image(imageStore.addFolder(url))
+        case .video: selection = .video(videoStore.addFolder(url))
+        case .pdf: selection = .pdf(pdfStore.addFolder(url))
         }
     }
 
-    private func remove(_ id: UUID) {
-        store.rules.removeAll { $0.id == id }
-        if selection == id { selection = nil }
+    private func remove(_ item: FolderSelection) {
+        switch item {
+        case .image(let id): imageStore.rules.removeAll { $0.id == id }
+        case .video(let id): videoStore.rules.removeAll { $0.id == id }
+        case .pdf(let id): pdfStore.rules.removeAll { $0.id == id }
+        }
+        if selection == item { selection = nil }
     }
 }
 
@@ -154,7 +225,7 @@ struct SidebarButton: View {
     }
 }
 
-private struct FolderRow: View {
+struct FolderRow: View {
     @Binding var rule: WatchRule
 
     private var subtitle: String {
@@ -190,7 +261,7 @@ private struct FolderRow: View {
 
 // MARK: - One folder's settings
 
-private struct RuleDetail: View {
+struct RuleDetail: View {
     @Binding var rule: WatchRule
     @EnvironmentObject private var watcher: WatchManager
 
@@ -388,8 +459,10 @@ private struct GeneralTab: View {
     @EnvironmentObject private var watcher: WatchManager
     @EnvironmentObject private var videoWatcher: VideoWatchManager
     @EnvironmentObject private var pdfWatcher: PDFWatchManager
+    @EnvironmentObject private var history: JobHistory
     @AppStorage("showMenuBarIcon") private var showMenuBarIcon = true
 
+    @State private var confirmClearHistory = false
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginMessage: String?
 
@@ -419,7 +492,42 @@ private struct GeneralTab: View {
             } header: {
                 Text("Files")
             } footer: {
-                Text("Esc clears the files in the main window. When this is on, the first Esc shows a reminder and a second Esc within a few seconds clears them. When off, one Esc clears them right away.")
+                Text("Esc clears the files in the main window. When this is on, the first Esc shows a reminder and a second Esc within a few seconds clears them. When off, one Esc clears them right away. Either way, ⌘Z brings them back.")
+            }
+
+            Section {
+                Toggle("Keep a history of finished runs", isOn: $history.isEnabled)
+                LabeledContent(historySummary) {
+                    Button("Clear History…") { confirmClearHistory = true }
+                        .disabled(history.isEmpty)
+                }
+            } header: {
+                Text("History")
+            } footer: {
+                Text("The main window shows your last runs and the total space saved. Only file names and sizes are kept, on this Mac. Turning history off stops recording and hides it, without deleting it.")
+            }
+            .confirmationDialog("Clear history?", isPresented: $confirmClearHistory) {
+                Button("Clear History", role: .destructive) { history.clear() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This removes \(history.jobs.count) recent \(history.jobs.count == 1 ? "run" : "runs") and resets the \(formatBytes(history.totalSavedBytes)) saved total. It can't be undone. Your files aren't touched.")
+            }
+
+            Section {
+                LabeledContent("Each action remembers its settings") {
+                    Button("Reset to Defaults") { AppContext.shared.workspace.resetAllSettings() }
+                }
+            } header: {
+                Text("Action settings")
+            } footer: {
+                Text("Target sizes, formats, strengths and the other choices you make are kept between launches.")
+            }
+
+            Section {
+                Button("Open Ringan Help") { AppContext.shared.showHelp() }
+                Button("Keyboard Shortcuts") { AppContext.shared.showHelp(topic: .shortcuts) }
+            } header: {
+                Text("Help")
             }
 
             Section {
@@ -486,6 +594,12 @@ private struct GeneralTab: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var historySummary: String {
+        if history.isEmpty { return "No history yet" }
+        let runs = history.jobs.count
+        return "\(runs) \(runs == 1 ? "run" : "runs") · \(formatBytes(history.totalSavedBytes)) saved across \(history.totalFiles) \(history.totalFiles == 1 ? "file" : "files")"
     }
 
     private func toolRow(_ name: String, found: Bool) -> some View {

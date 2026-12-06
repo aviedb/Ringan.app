@@ -64,7 +64,13 @@ final class AppContext {
     let pdfRuleStore = PDFRuleStore()
     /// The optional Remove background model: its download, install and removal.
     let backgroundModel = BackgroundModelStore()
-    lazy var workspace = Workspace(app: appState)
+    /// Finished runs and the bytes they saved, shown in the empty main window.
+    let history = JobHistory()
+    lazy var workspace: Workspace = {
+        let workspace = Workspace(app: appState)
+        workspace.history = history
+        return workspace
+    }()
     lazy var watcher = WatchManager(app: appState, store: ruleStore, settings: settings)
     /// Video folders have their own list and their own queue. "Pause folder watching" pauses both image and video watching.
     lazy var videoWatcher: VideoWatchManager = {
@@ -85,6 +91,10 @@ final class AppContext {
 
     private var mainWindow: NSWindow?
     private var settingsWindow: NSWindow?
+    private var helpWindow: NSWindow?
+    private var toolSetupWindow: NSWindow?
+    /// Which topic the Help window shows.
+    let help = HelpNavigator()
     private var pasteMonitor: Any?
     private var cancellables = Set<AnyCancellable>()
 
@@ -105,7 +115,10 @@ final class AppContext {
 
         NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
             .sink { [weak self] _ in
-                Task { @MainActor in self?.updateActivationPolicy() }
+                Task { @MainActor in
+                    self?.updateActivationPolicy()
+                    StatusItemController.shared.update()
+                }
             }
             .store(in: &cancellables)
 
@@ -153,7 +166,7 @@ final class AppContext {
         // Never leave the app with no way to reach it.
         if mode == .never && !menuBarIconShown { mode = .whileOpen }
 
-        let windows = [mainWindow, settingsWindow]
+        let windows = [mainWindow, settingsWindow, helpWindow, toolSetupWindow]
         let windowOpen = windows.contains { ($0?.isVisible ?? false) || ($0?.isMiniaturized ?? false) } || NSApp.isHidden
 
         let desired: NSApplication.ActivationPolicy
@@ -183,13 +196,22 @@ final class AppContext {
                                            size: NSSize,
                                            minSize: NSSize,
                                            autosaveName: String,
+                                           unifiedToolbar: Bool = false,
                                            content: Content) -> NSWindow {
         let hosting = NSHostingController(rootView: content)
         hosting.sizingOptions = []
+        if unifiedToolbar {
+            // Lets the SwiftUI `.toolbar` fill the window's toolbar, and the sidebar run up under the title bar.
+            hosting.sceneBridgingOptions = [.toolbars]
+        }
 
         let window = NSWindow(contentViewController: hosting)
         window.title = title
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        if unifiedToolbar {
+            window.styleMask.insert(.fullSizeContentView)
+            window.toolbarStyle = .unified
+        }
         window.isReleasedWhenClosed = false
         // The same window object is shown again every time, so macOS would send you back to the desktop (Space)
         // it was last on. This makes it open on the desktop you are on now, and not be restored to an old one.
@@ -231,10 +253,12 @@ final class AppContext {
                 .environmentObject(appState)
                 .environmentObject(workspace)
                 .environmentObject(backgroundModel)
+                .environmentObject(history)
             mainWindow = makeWindow(title: "Ringan",
-                                    size: NSSize(width: 1100, height: 720),
-                                    minSize: NSSize(width: 440, height: 360),
+                                    size: NSSize(width: 1180, height: 760),
+                                    minSize: NSSize(width: 480, height: 420),
                                     autosaveName: "RinganMainWindow",
+                                    unifiedToolbar: true,
                                     content: root)
             // Closing the window (⌘W or the red button) forgets every image and video, so the next time starts clean.
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification,
@@ -261,6 +285,7 @@ final class AppContext {
                 .environmentObject(pdfRuleStore)
                 .environmentObject(pdfWatcher)
                 .environmentObject(backgroundModel)
+                .environmentObject(history)
             settingsWindow = makeWindow(title: "Ringan Settings",
                                         size: NSSize(width: 780, height: 540),
                                         minSize: NSSize(width: 620, height: 440),
@@ -268,6 +293,62 @@ final class AppContext {
                                         content: root)
         }
         if let window = settingsWindow { present(window) }
+    }
+
+    /// The Help window: what Ringan can do, every keyboard shortcut, tips and troubleshooting.
+    func showHelp(topic: HelpTopic? = nil) {
+        if let topic { help.topic = topic }
+        if helpWindow == nil {
+            let root = HelpView()
+                .environmentObject(help)
+                .environmentObject(appState)
+            helpWindow = makeWindow(title: "Ringan Help",
+                                    size: NSSize(width: 900, height: 640),
+                                    minSize: NSSize(width: 620, height: 420),
+                                    autosaveName: "RinganHelpWindow",
+                                    unifiedToolbar: true,
+                                    content: root)
+        }
+        if let window = helpWindow { present(window) }
+    }
+
+    /// The setup wizard: what Ringan needs from Homebrew and how to install it.
+    /// Help ▸ Set Up Tools…, and once on the first launch if a tool is missing.
+    func showToolSetup() {
+        if toolSetupWindow == nil {
+            let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: true)
+            window.title = "Set Up Ringan"
+            window.isReleasedWhenClosed = false
+            window.collectionBehavior.insert(.moveToActiveSpace)
+            window.isRestorable = false
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification,
+                                                   object: window,
+                                                   queue: .main) { [weak self] _ in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                    Task { @MainActor in self?.updateActivationPolicy() }
+                }
+            }
+            toolSetupWindow = window
+        }
+        guard let window = toolSetupWindow else { return }
+        if !window.isVisible {
+            // A fresh wizard each time, so it starts from what is installed now.
+            let hosting = NSHostingController(rootView: ToolSetupView { [weak window] in window?.close() })
+            hosting.sizingOptions = .preferredContentSize
+            window.contentViewController = hosting
+            window.center()
+        }
+        present(window)
+    }
+
+    private static let offeredToolSetupKey = "offeredToolSetup"
+
+    /// On the first launch only: opens the setup wizard if any tool is missing.
+    func offerToolSetupOnFirstLaunch() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: Self.offeredToolSetupKey) else { return }
+        defaults.set(true, forKey: Self.offeredToolSetupKey)
+        if !ToolSetupStatus.detect().isComplete { showToolSetup() }
     }
 
     /// Silent Finder actions: process right away with no window and save next to the originals.
@@ -348,12 +429,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Unsaved results, pasted pictures or work folders that an earlier run left in the temporary folder.
         Workspace.removeTemporaryFiles()
         context.updateActivationPolicy()
+        StatusItemController.shared.update()
         _ = context.watcher                    // creating these starts the folder watchers
         _ = context.videoWatcher
         _ = context.pdfWatcher
         if context.settings.showWindowAtLaunch {
             context.showMainWindow()
         }
+        context.offerToolSetupOnFirstLaunch()
     }
 
     /// Finder: right-click ▸ Open With ▸ Ringan, or dropping files on the Dock icon.

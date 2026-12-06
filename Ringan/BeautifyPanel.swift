@@ -18,32 +18,13 @@ struct BeautifyPanel: View {
 
     var body: some View {
         if let item = workspace.selectedItem, item.kind == .image {
-            GeometryReader { geometry in
-                if geometry.size.width >= 740 {
-                    HStack(spacing: 0) {
-                        preview(for: item)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        Divider()
-                        ScrollView {
-                            controls(for: item)
-                        }
-                        .frame(width: 290)
-                    }
-                } else {
-                    ScrollView {
-                        VStack(spacing: 0) {
-                            preview(for: item)
-                                .frame(height: max(240, min(geometry.size.height * 0.6, 460)))
-                            Divider()
-                            controls(for: item)
-                        }
-                    }
-                }
+            ActionLayout {
+                preview(for: item)
+            } inspector: {
+                controls(for: item)
             }
         } else {
-            Text("Select an image in the list to beautify it.")
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            EmptyStateView(symbol: "photo", title: "Select an image in the list to beautify it")
         }
     }
 
@@ -61,19 +42,13 @@ struct BeautifyPanel: View {
     private func controls(for item: ImageItem) -> some View {
         let locked = workspace.isRunning || workspace.hasPendingResults
 
-        return VStack(alignment: .leading, spacing: 18) {
-            Text(item.name)
-                .font(.headline)
-                .lineLimit(1)
-                .truncationMode(.middle)
+        return VStack(alignment: .leading, spacing: 20) {
+            ImageActionHeader(action: .beautify)
 
             BeautifyOptionsView(settings: $workspace.beautify)
                 .disabled(locked)
 
-            Divider()
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Result").font(.subheadline.weight(.semibold))
+            InspectorSection(title: "Result") {
                 if resultURL != nil {
                     Label("Applied. Copy or save the result below, or Discard it to start over.",
                           systemImage: "checkmark.circle.fill")
@@ -86,12 +61,8 @@ struct BeautifyPanel: View {
                 }
             }
 
-            Text(note)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            InspectorNote(note)
         }
-        .padding(16)
     }
 
     private func summary(for item: ImageItem) -> String {
@@ -117,15 +88,8 @@ struct BeautifyOptionsView: View {
     private let swatchColumns = [GridItem(.adaptive(minimum: 38, maximum: 44), spacing: 8)]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Background").font(.subheadline.weight(.semibold))
-                    Spacer()
-                    Text(settings.background.title)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
+        VStack(alignment: .leading, spacing: 20) {
+            InspectorSection(title: "Background", trailing: settings.background.title) {
                 LazyVGrid(columns: swatchColumns, alignment: .leading, spacing: 8) {
                     ForEach(BeautifyBackground.allCases) { background in
                         swatch(background)
@@ -133,12 +97,12 @@ struct BeautifyOptionsView: View {
                 }
             }
 
-            slider("Corner radius", value: $settings.cornerRadius, range: BeautifySettings.cornerRange,
-                   display: "\(Int(settings.cornerRadius))%", low: "Square", high: "Round")
-            slider("Shadow", value: $settings.shadow, range: BeautifySettings.shadowRange,
-                   display: settings.shadow == 0 ? "None" : "\(Int(settings.shadow))", low: "Soft", high: "Strong")
-            slider("Margin", value: $settings.margin, range: BeautifySettings.marginRange,
-                   display: "\(Int(settings.margin))%", low: "Tight", high: "Wide")
+            LabeledSlider(title: "Corner radius", value: $settings.cornerRadius, range: BeautifySettings.cornerRange,
+                          display: "\(Int(settings.cornerRadius))%", low: "Square", high: "Round")
+            LabeledSlider(title: "Shadow", value: $settings.shadow, range: BeautifySettings.shadowRange,
+                          display: settings.shadow == 0 ? "None" : "\(Int(settings.shadow))", low: "Soft", high: "Strong")
+            LabeledSlider(title: "Margin", value: $settings.margin, range: BeautifySettings.marginRange,
+                          display: "\(Int(settings.margin))%", low: "Tight", high: "Wide")
 
             Button("Reset to defaults") {
                 withAnimation(.smooth(duration: 0.2)) { settings = BeautifySettings() }
@@ -169,26 +133,6 @@ struct BeautifyOptionsView: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private func slider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>,
-                        display: String, low: String, high: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(title).font(.subheadline.weight(.semibold))
-                Spacer()
-                Text(display)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-            WholeNumberSlider(value: value, range: range)
-            HStack {
-                Text(low)
-                Spacer()
-                Text(high)
-            }
-            .font(.caption2)
-            .foregroundStyle(.tertiary)
-        }
-    }
 }
 
 /// A small sample of a background: a checkerboard for transparent, otherwise the fill or gradient itself.
@@ -251,7 +195,7 @@ private struct BeautifyPreview: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(16)
+        .padding(24)
         .task(id: url) {
             let box = await Task.detached(priority: .userInitiated) {
                 SendableBox(value: ImagePreview.cgImage(url: url, maxPixel: 1400))
@@ -285,7 +229,8 @@ private struct BeautifyPreview: View {
                 .interpolation(.high)
         }
         .frame(width: width * scale, height: height * scale)
-        .overlay(Rectangle().strokeBorder(Color.primary.opacity(0.25), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+        .shadow(color: .black.opacity(0.18), radius: 10, x: 0, y: 3)
         .animation(nil, value: image.width)
     }
 }

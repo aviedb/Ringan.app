@@ -25,6 +25,20 @@ nonisolated enum CropGeometry {
         return clampOrigin(out, in: bounds)
     }
 
+    /// Smallest rect with `ratio` that contains `rect`, centered on it and kept inside `bounds`. When the image
+    /// is too small for that, the largest rect with the ratio that fits in `bounds`, centered on `rect`.
+    static func cover(ratio: CGFloat, around rect: CGRect, bounds: CGRect) -> CGRect {
+        guard ratio > 0, rect.width > 0, rect.height > 0 else { return rect }
+        var w = rect.width
+        var h = rect.height
+        if w / h > ratio { h = w / ratio } else { w = h * ratio }
+        let shrink = min(1, bounds.width / w, bounds.height / h)
+        w *= shrink
+        h *= shrink
+        let out = CGRect(x: rect.midX - w / 2, y: rect.midY - h / 2, width: w, height: h)
+        return clampOrigin(out, in: bounds)
+    }
+
     static func clampOrigin(_ rect: CGRect, in bounds: CGRect) -> CGRect {
         var r = rect
         r.origin.x = min(max(r.origin.x, bounds.minX), bounds.maxX - r.width)

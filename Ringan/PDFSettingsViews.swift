@@ -3,118 +3,7 @@ import AppKit
 
 private let numberFormat = FloatingPointFormatStyle<Double>.number.grouping(.never)
 
-// MARK: - PDF folders tab
-
-struct PDFFoldersTab: View {
-    @EnvironmentObject private var store: PDFRuleStore
-    @State private var selection: UUID?
-
-    var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-                .frame(width: 250)
-            Divider()
-            detail
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-
-    // MARK: Sidebar
-
-    private var sidebar: some View {
-        VStack(spacing: 0) {
-            if store.rules.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "doc.stack")
-                        .font(.system(size: 30))
-                        .foregroundStyle(.tertiary)
-                    Text("No PDF folders yet")
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                List(selection: $selection) {
-                    ForEach($store.rules) { $rule in
-                        PDFFolderRow(rule: $rule)
-                            .tag(rule.id)
-                            .contextMenu {
-                                Button("Show in Finder") {
-                                    NSWorkspace.shared.activateFileViewerSelecting([rule.folderURL])
-                                }
-                                Button("Remove", role: .destructive) { remove(rule.id) }
-                            }
-                    }
-                }
-                .listStyle(.sidebar)
-            }
-
-            Divider()
-
-            HStack(spacing: 0) {
-                SidebarButton(symbol: "plus", help: "Add a folder to watch for PDFs") { addFolder() }
-                SidebarButton(symbol: "minus", help: "Remove the selected folder") {
-                    if let id = selection { remove(id) }
-                }
-                .disabled(selection == nil)
-                Spacer()
-            }
-            .padding(.horizontal, 6)
-            .frame(height: 32)
-            .background(.bar)
-        }
-    }
-
-    // MARK: Detail
-
-    @ViewBuilder
-    private var detail: some View {
-        if let index = store.rules.firstIndex(where: { $0.id == selection }) {
-            PDFRuleDetail(rule: $store.rules[index])
-        } else {
-            VStack(spacing: 12) {
-                Image(systemName: "doc.pdf")
-                    .font(.system(size: 44))
-                    .foregroundStyle(.tertiary)
-                Text(store.rules.isEmpty ? "Optimize PDFs automatically" : "Select a folder")
-                    .font(.title3.weight(.semibold))
-                Text("New PDFs that land in a watched folder are processed in the background, one at a time, with a card in the corner of your screen.")
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 360)
-                Button {
-                    addFolder()
-                } label: {
-                    Label("Add Folder…", systemImage: "plus")
-                }
-                .buttonStyle(AppButtonStyle(.prominent))
-                .controlSize(.large)
-                .padding(.top, 4)
-            }
-            .padding(32)
-        }
-    }
-
-    // MARK: Actions
-
-    private func addFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.canCreateDirectories = true
-        panel.prompt = "Watch"
-        panel.message = "Choose a folder to watch for new PDFs"
-        if panel.runModal() == .OK, let url = panel.url {
-            selection = store.addFolder(url)
-        }
-    }
-
-    private func remove(_ id: UUID) {
-        store.rules.removeAll { $0.id == id }
-        if selection == id { selection = nil }
-    }
-}
-
-private struct PDFFolderRow: View {
+struct PDFFolderRow: View {
     @Binding var rule: PDFWatchRule
 
     private var subtitle: String {
@@ -150,7 +39,7 @@ private struct PDFFolderRow: View {
 
 // MARK: - One PDF folder's settings
 
-private struct PDFRuleDetail: View {
+struct PDFRuleDetail: View {
     @Binding var rule: PDFWatchRule
     @EnvironmentObject private var watcher: PDFWatchManager
 

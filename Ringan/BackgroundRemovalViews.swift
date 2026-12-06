@@ -3,37 +3,46 @@ import AppKit
 
 // MARK: - Remove background: options panel
 
-/// Shown when "Remove background" is chosen. The model is an optional download, so this is where
-/// it is offered, installed and (once ready) confirmed.
+/// Shown when "Remove background" is chosen. The model is an optional download, so this is where it is offered,
+/// installed and (once ready) confirmed. After a run, every setting here updates the picture live: the model ran
+/// once, and the settings only change what is done with its result.
 struct RemoveBackgroundPanel: View {
     @EnvironmentObject private var model: BackgroundModelStore
     @EnvironmentObject private var workspace: Workspace
 
     var body: some View {
-        PanelContainer(title: "Remove background",
-                       subtitle: "Cuts out the subject and keeps the background transparent. It runs on your Mac, so your images are never uploaded.") {
-            BackgroundModelCard()
+        ActionLayout {
+            CutoutCanvas(hint: model.isInstalled
+                         ? "Run the action to see the cutout, then fine-tune it on the right."
+                         : "Download the model in the panel on the right to get started.")
+        } inspector: {
+            VStack(alignment: .leading, spacing: 20) {
+                ImageActionHeader(action: .removeBackground)
+                BackgroundModelCard()
 
-            // The finished cutout of the image selected in the list (once there is one).
-            if let item = workspace.selectedItem, item.kind == .image,
-               case .done(let output, _, _, _) = item.status {
-                CutoutPreview(url: output)
-                    .id(item.id)
+                if model.isInstalled {
+                    if workspace.hasPendingResults {
+                        InspectorNote("Changes show on the picture right away. The files are updated when you copy or save them.",
+                                      symbol: "wand.and.stars")
+                    }
+                    CutoutOptionsView(settings: $workspace.backgroundRemoval)
+                        .disabled(workspace.isRunning)
+                }
+
+                InspectorSection(title: "Good to know") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        InspectorNote("Runs on your Mac, so your images are never uploaded.", symbol: "lock")
+                        InspectorNote("Results are PNG, so see-through areas stay see-through.", symbol: "photo")
+                        InspectorNote("The model runs once per image. Changing a setting afterwards is instant.",
+                                      symbol: "bolt")
+                        InspectorNote("Pasting a result into another app keeps the transparency.", symbol: "doc.on.clipboard")
+                    }
+                }
+
+                Text("Built with DINOv3. Uses the withoutBG Open Weights model.")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
             }
-
-            VStack(alignment: .leading, spacing: 10) {
-                Label("Results are saved as PNG, because PNG keeps the transparent areas.",
-                      systemImage: "photo")
-                Label("Pasting a result into another app keeps the transparency.",
-                      systemImage: "doc.on.clipboard")
-                Label("Images are processed one at a time.",
-                      systemImage: "list.number")
-            }
-            .foregroundStyle(.secondary)
-
-            Text("Built with DINOv3. Uses the withoutBG Open Weights model.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
         .onAppear {
             model.refresh()
@@ -42,45 +51,514 @@ struct RemoveBackgroundPanel: View {
     }
 }
 
-// MARK: - Preview of the result
+// MARK: - Options
 
-/// Shows a finished cutout on a checkerboard, so the transparent areas are easy to see.
-/// It follows the image that is selected in the list.
-private struct CutoutPreview: View {
-    let url: URL
-    @State private var image: CGImage?
+struct CutoutOptionsView: View {
+    @Binding var settings: BackgroundRemovalSettings
+
+    private let threeColumns = [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6),
+                                GridItem(.flexible(), spacing: 6)]
+    private let fourColumns = [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6),
+                               GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Preview").font(.headline)
-            ZStack {
-                TransparencyGrid()
-                if let image {
-                    Image(decorative: image, scale: 1)
-                        .resizable()
-                        .scaledToFit()
-                } else {
-                    ProgressView()
+        VStack(alignment: .leading, spacing: 20) {
+            InspectorSection(title: "Edges", trailing: settings.edgeStyle.title) {
+                LazyVGrid(columns: threeColumns, spacing: 6) {
+                    ForEach(CutoutEdgeStyle.allCases) { style in
+                        ChipButton(label: style.title, selected: settings.edgeStyle == style) {
+                            settings.edgeStyle = style
+                        }
+                        .help(style.help)
+                    }
+                }
+                Text(settings.edgeStyle.help)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            LabeledSlider(title: "Shrink / grow edge", value: $settings.edgeShift,
+                          range: BackgroundRemovalSettings.shiftRange,
+                          display: shiftText, low: "Shrink", high: "Grow")
+            LabeledSlider(title: "Feather", value: $settings.feather,
+                          range: BackgroundRemovalSettings.featherRange,
+                          display: settings.feather == 0 ? "None" : "\(Int(settings.feather))",
+                          low: "Sharp", high: "Soft")
+
+            VStack(alignment: .leading, spacing: 10) {
+                option("Remove stray bits", isOn: $settings.removeStrayBits,
+                       note: "Clears small specks left in the background.")
+                option("Clean edge colors", isOn: $settings.cleanEdgeColors,
+                       note: "Takes the old background's color out of the edge, such as a green fringe.")
+                option("High-detail edges", isOn: $settings.highDetailEdges,
+                       note: "Follows hair and fur more closely on large photos. A little slower.")
+            }
+
+            InspectorSection(title: "Background", trailing: settings.background.title) {
+                LazyVGrid(columns: fourColumns, spacing: 6) {
+                    ForEach(CutoutBackground.allCases) { background in
+                        ChipButton(label: background.title, selected: settings.background == background) {
+                            settings.background = background
+                        }
+                    }
+                }
+                if settings.background == .color {
+                    ColorPicker("Background color", selection: colorBinding, supportsOpacity: false)
+                }
+                if settings.background == .blur {
+                    Text("A blurred copy of the original background, for a portrait look.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: 320)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.12)))
 
-            Text(url.lastPathComponent)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            InspectorSection(title: "Size") {
+                option("Trim to subject", isOn: $settings.trimToSubject,
+                       note: "Crops away the empty space around the subject.")
+                if settings.trimToSubject {
+                    LabeledSlider(title: "Padding", value: $settings.trimPadding,
+                                  range: BackgroundRemovalSettings.paddingRange,
+                                  display: settings.trimPadding == 0 ? "None" : "\(Int(settings.trimPadding))%",
+                                  low: "Tight", high: "Roomy")
+                }
+            }
+
+            Button("Reset to defaults") {
+                withAnimation(.smooth(duration: 0.2)) { settings = BackgroundRemovalSettings() }
+            }
+            .disabled(settings == BackgroundRemovalSettings())
         }
-        // Reloads when the file moves (for example after Save). The old picture stays until the new one is ready.
-        .task(id: url) {
+    }
+
+    private var shiftText: String {
+        let value = Int(settings.edgeShift)
+        if value == 0 { return "None" }
+        return value > 0 ? "+\(value)" : "−\(-value)"
+    }
+
+    private func option(_ title: String, isOn: Binding<Bool>, note: String) -> some View {
+        Toggle(isOn: isOn) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .toggleStyle(.checkbox)
+    }
+
+    private var colorBinding: Binding<Color> {
+        Binding(
+            get: {
+                Color(.sRGB, red: settings.color.red, green: settings.color.green, blue: settings.color.blue)
+            },
+            set: { color in
+                guard let rgb = NSColor(color).usingColorSpace(.sRGB) else { return }
+                settings.color = CutoutColor(red: Double(rgb.redComponent), green: Double(rgb.greenComponent),
+                                             blue: Double(rgb.blueComponent))
+            })
+    }
+}
+
+// MARK: - Canvas
+
+/// How the cutout is shown. Only changes the view, never the file.
+enum CutoutViewMode: String, CaseIterable, Identifiable {
+    case compare, cutout, mask
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .compare: return "Compare"
+        case .cutout: return "Cutout"
+        case .mask: return "Mask"
+        }
+    }
+}
+
+/// What shows through the see-through parts while looking at the cutout. A halo hides on a checkerboard but
+/// stands out on black, so it helps to switch. Only changes the view, never the file.
+enum CutoutBackdrop: String, CaseIterable, Identifiable {
+    case checkerboard, white, black
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .checkerboard: return "Checkerboard"
+        case .white: return "White"
+        case .black: return "Black"
+        }
+    }
+}
+
+/// The selected image: the original until it has a waiting result, then the live cutout (made from the kept matte
+/// with the current settings), with Compare / Cutout / Mask views, a backdrop and zoom.
+struct CutoutCanvas: View {
+    @EnvironmentObject private var workspace: Workspace
+    let hint: String
+
+    @State private var mode: CutoutViewMode = .compare
+    @AppStorage("cutoutBackdrop") private var backdrop: CutoutBackdrop = .checkerboard
+    @State private var zoom: CGFloat = 1
+
+    static let zoomSteps: [CGFloat] = [1, 1.5, 2, 3, 4, 6, 8]
+
+    var body: some View {
+        if let item = workspace.selectedItem, item.kind == .image,
+           workspace.isStaged(item.id), case .done = item.status {
+            VStack(spacing: 12) {
+                CutoutPreview(url: item.url,
+                              pixelSize: item.pixelSize,
+                              settings: workspace.backgroundRemoval,
+                              mode: mode,
+                              backdrop: backdrop,
+                              zoom: $zoom)
+                    .id(item.id)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                viewControls
+                CanvasInfoBar(item: item, extra: [])
+                Text(caption)
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(24)
+            .background(zoomShortcuts)
+        } else {
+            ImageCanvas(hint: hint)
+        }
+    }
+
+    private var caption: String {
+        switch mode {
+        case .compare: return "Drag across the picture to compare. Double-click to center the divider. ⌘+ and ⌘− zoom."
+        case .cutout: return "The result as it will be saved. ⌘+ and ⌘− zoom in on the edges."
+        case .mask: return "White is kept, black is removed, gray is partly see-through."
+        }
+    }
+
+    private var viewControls: some View {
+        HStack(spacing: 14) {
+            Picker("View", selection: $mode) {
+                ForEach(CutoutViewMode.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+
+            if mode != .mask && workspace.backgroundRemoval.isTransparent {
+                HStack(spacing: 6) {
+                    ForEach(CutoutBackdrop.allCases) { option in
+                        backdropButton(option)
+                    }
+                }
+            }
+
+            HStack(spacing: 4) {
+                Button { stepZoom(-1) } label: { Image(systemName: "minus.magnifyingglass") }
+                    .disabled(zoom <= 1)
+                    .help("Zoom out (⌘−)")
+                Button {
+                    withAnimation(.smooth(duration: 0.2)) { zoom = 1 }
+                } label: {
+                    Text(zoom == 1 ? "Fit" : zoomText)
+                        .monospacedDigit()
+                        .frame(minWidth: 34)
+                }
+                .help("Fit the picture in the window")
+                Button { stepZoom(1) } label: { Image(systemName: "plus.magnifyingglass") }
+                    .disabled(zoom >= Self.zoomSteps.last!)
+                    .help("Zoom in (⌘+)")
+            }
+            .buttonStyle(.borderless)
+        }
+        .font(.system(size: 12, weight: .medium))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .floatingSurface(in: Capsule())
+    }
+
+    private var zoomText: String {
+        zoom == zoom.rounded() ? "\(Int(zoom))×" : String(format: "%.1f×", Double(zoom))
+    }
+
+    private func backdropButton(_ option: CutoutBackdrop) -> some View {
+        let selected = backdrop == option
+        return Button {
+            backdrop = option
+        } label: {
+            CutoutBackdropView(backdrop: option, cell: 4)
+                .frame(width: 16, height: 16)
+                .clipShape(Circle())
+                .overlay(Circle().strokeBorder(Color.primary.opacity(0.25)))
+                .padding(2)
+                .overlay(Circle().strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2))
+        }
+        .buttonStyle(.plain)
+        .help("Show on \(option.title.lowercased())")
+        .accessibilityLabel("Backdrop: \(option.title)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func stepZoom(_ direction: Int) {
+        let steps = Self.zoomSteps
+        let next: CGFloat?
+        if direction > 0 {
+            next = steps.first { $0 > zoom + 0.01 }
+        } else {
+            next = steps.last { $0 < zoom - 0.01 }
+        }
+        if let next { withAnimation(.smooth(duration: 0.2)) { zoom = next } }
+    }
+
+    /// ⌘+ (also ⌘=) and ⌘−, only while this canvas is showing.
+    private var zoomShortcuts: some View {
+        ZStack {
+            Button("") { stepZoom(1) }.keyboardShortcut("=", modifiers: .command)
+            Button("") { stepZoom(1) }.keyboardShortcut("+", modifiers: .command)
+            Button("") { stepZoom(-1) }.keyboardShortcut("-", modifiers: .command)
+        }
+        .frame(width: 0, height: 0)
+        .opacity(0)
+        .accessibilityHidden(true)
+    }
+}
+
+struct CutoutBackdropView: View {
+    let backdrop: CutoutBackdrop
+    var cell: CGFloat = 12
+
+    var body: some View {
+        switch backdrop {
+        case .checkerboard: TransparencyGrid(cell: cell)
+        case .white: Color.white
+        case .black: Color.black
+        }
+    }
+}
+
+/// Draws the live cutout. The original and the kept matte are loaded once; every settings change redraws
+/// with `MatteRefiner`, the same code that writes the file, at a size that suits the screen and the zoom.
+private struct CutoutPreview: View {
+    let url: URL
+    let pixelSize: CGSize?
+    let settings: BackgroundRemovalSettings
+    let mode: CutoutViewMode
+    let backdrop: CutoutBackdrop
+    @Binding var zoom: CGFloat
+
+    @State private var source: CGImage?
+    @State private var matte: CGImage?
+    @State private var refined: RefinedCutout?
+    @State private var failed: String?
+    @State private var split: CGFloat = 0.5
+    @State private var pinchStart: CGFloat?
+
+    private struct SourceKey: Equatable {
+        let url: URL
+        let maxPixel: Int
+    }
+
+    private struct RenderKey: Equatable {
+        let source: ObjectIdentifier?
+        let matte: ObjectIdentifier?
+        let settings: BackgroundRemovalSettings
+    }
+
+    /// Bigger previews when zoomed in, so edges stay sharp, but never bigger than the picture.
+    private var previewPixels: Int {
+        let longSide = Int(max(pixelSize?.width ?? 1400, pixelSize?.height ?? 1400))
+        let wanted = zoom <= 1 ? 1400 : min(4096, Int(1400 * zoom))
+        return max(256, min(longSide, wanted))
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            Group {
+                if let refined, let source {
+                    zoomable(refined: refined, source: source, in: geometry.size)
+                } else if let failed {
+                    EmptyStateView(symbol: "eye.slash", title: "No preview", message: failed)
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+        }
+        .task(id: SourceKey(url: url, maxPixel: previewPixels)) {
+            let size = previewPixels
             let box = await Task.detached(priority: .userInitiated) {
-                SendableBox(value: ImagePreview.cgImage(url: url, maxPixel: 1600))
+                SendableBox(value: ImagePreview.cgImage(url: url, maxPixel: size))
             }.value
-            if let loaded = box.value { image = loaded }
+            guard !Task.isCancelled else { return }
+            if let image = box.value { source = image } else if source == nil { failed = "This image couldn't be read." }
         }
+        .task(id: url) {
+            if let cached = BackgroundRemovalEngine.shared.cachedMatte(for: url) {
+                matte = cached
+                return
+            }
+            do {
+                matte = try await BackgroundRemovalEngine.shared.matte(for: url)
+            } catch {
+                failed = error.localizedDescription
+            }
+        }
+        // A newer change cancels an older redraw that hasn't finished.
+        .task(id: RenderKey(source: source.map(ObjectIdentifier.init),
+                            matte: matte.map(ObjectIdentifier.init),
+                            settings: settings)) {
+            guard let source, let matte else { return }
+            let settings = settings
+            let box = await Task.detached(priority: .userInitiated) {
+                SendableBox(value: MatteRefiner.render(original: source, matte: matte, settings: settings))
+            }.value
+            guard !Task.isCancelled else { return }
+            if let result = box.value { refined = result }
+        }
+    }
+
+    // MARK: Layout and zoom
+
+    private func zoomable(refined: RefinedCutout, source: CGImage, in bounds: CGSize) -> some View {
+        let natural = pixelSize ?? CGSize(width: source.width, height: source.height)
+        let fit = fittedSize(for: natural, in: bounds)
+        let size = CGSize(width: fit.width * zoom, height: fit.height * zoom)
+
+        return ScrollView([.horizontal, .vertical]) {
+            picture(refined: refined, source: source, size: size)
+                .frame(width: size.width, height: size.height)
+                .frame(minWidth: bounds.width, minHeight: bounds.height)
+        }
+        .scrollIndicators(zoom > 1 ? .automatic : .hidden)
+        .scrollDisabled(zoom <= 1)
+        .gesture(
+            MagnifyGesture()
+                .onChanged { value in
+                    let start = pinchStart ?? zoom
+                    if pinchStart == nil { pinchStart = zoom }
+                    zoom = min(CutoutCanvas.zoomSteps.last!, max(1, start * value.magnification))
+                }
+                .onEnded { _ in pinchStart = nil })
+    }
+
+    @ViewBuilder
+    private func picture(refined: RefinedCutout, source: CGImage, size: CGSize) -> some View {
+        let content = ZStack(alignment: .topLeading) {
+            switch mode {
+            case .compare:
+                compare(refined: refined, source: source, size: size)
+            case .cutout:
+                if settings.isTransparent { CutoutBackdropView(backdrop: backdrop) }
+                Image(decorative: refined.image, scale: 1).resizable().interpolation(.high)
+            case .mask:
+                Image(decorative: refined.mask, scale: 1).resizable().interpolation(.high)
+            }
+            trimOverlay(refined: refined, size: size)
+        }
+        .frame(width: size.width, height: size.height)
+        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+        .shadow(color: .black.opacity(0.18), radius: 10, x: 0, y: 3)
+
+        if mode == .compare {
+            content
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { drag in
+                            split = min(max(drag.location.x / max(size.width, 1), 0), 1)
+                        })
+                .onTapGesture(count: 2) {
+                    withAnimation(.smooth(duration: 0.25)) { split = 0.5 }
+                }
+                .pointerCursor()
+                .accessibilityElement()
+                .accessibilityLabel("Before and after comparison")
+                .accessibilityValue("\(Int((1 - split) * 100)) percent of the result shown")
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: split = max(0, split - 0.1)
+                    case .decrement: split = min(1, split + 0.1)
+                    @unknown default: break
+                    }
+                }
+        } else {
+            content
+                .accessibilityElement()
+                .accessibilityLabel(mode == .mask ? "Cutout mask" : "Cutout")
+        }
+    }
+
+    @ViewBuilder
+    private func compare(refined: RefinedCutout, source: CGImage, size: CGSize) -> some View {
+        let x = size.width * split
+        if settings.isTransparent { CutoutBackdropView(backdrop: backdrop) }
+        // Each side is masked to its own half, so the original never shows through the cutout's see-through parts.
+        Image(decorative: source, scale: 1)
+            .resizable()
+            .interpolation(.high)
+            .mask(alignment: .leading) { Color.black.frame(width: x) }
+        Image(decorative: refined.image, scale: 1)
+            .resizable()
+            .interpolation(.high)
+            .mask(alignment: .leading) {
+                HStack(spacing: 0) {
+                    Color.clear.frame(width: x)
+                    Color.black
+                }
+            }
+        Rectangle()
+            .fill(Color.white)
+            .frame(width: 2, height: size.height)
+            .shadow(color: .black.opacity(0.4), radius: 2)
+            .offset(x: x - 1)
+        Image(systemName: "chevron.left.chevron.right")
+            .font(.system(size: 11, weight: .bold))
+            .foregroundStyle(.primary)
+            .frame(width: 30, height: 30)
+            .floatingSurface(in: Circle())
+            .offset(x: x - 15, y: size.height / 2 - 15)
+        HStack {
+            label("Before")
+            Spacer()
+            label("After")
+        }
+        .padding(10)
+        .frame(width: size.width)
+    }
+
+    /// With "Trim to subject" on, the part that will be cut off is dimmed and the kept part outlined, so the
+    /// preview keeps lining up with the original.
+    @ViewBuilder
+    private func trimOverlay(refined: RefinedCutout, size: CGSize) -> some View {
+        if let rect = refined.trimRect, refined.image.width > 0, refined.image.height > 0 {
+            let sx = size.width / CGFloat(refined.image.width)
+            let sy = size.height / CGFloat(refined.image.height)
+            let kept = CGRect(x: rect.minX * sx, y: rect.minY * sy, width: rect.width * sx, height: rect.height * sy)
+            ZStack(alignment: .topLeading) {
+                Path { path in
+                    path.addRect(CGRect(origin: .zero, size: size))
+                    path.addRect(kept)
+                }
+                .fill(Color.black.opacity(0.45), style: FillStyle(eoFill: true))
+                Rectangle()
+                    .strokeBorder(Color.white.opacity(0.9), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                    .frame(width: kept.width, height: kept.height)
+                    .offset(x: kept.minX, y: kept.minY)
+            }
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .allowsHitTesting(false)
+        }
+    }
+
+    private func label(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11, weight: .semibold))
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .floatingSurface(in: Capsule())
     }
 }
 
@@ -100,11 +578,9 @@ struct BackgroundModelCard: View {
                 needsDownload
             }
         }
-        .padding(16)
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor))
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.primary.opacity(0.08)))
+        .cardSurface()
     }
 
     private var needsDownload: some View {
@@ -129,7 +605,7 @@ struct BackgroundModelCard: View {
                       systemImage: "arrow.down.to.line")
                     .frame(minWidth: 160)
             }
-            .buttonStyle(AppButtonStyle(.prominent))
+            .primaryButtonStyle()
             .controlSize(.large)
         }
     }
@@ -297,7 +773,7 @@ struct BackgroundModelSettingsTab: View {
             } label: {
                 Label("Download model", systemImage: "arrow.down.to.line")
             }
-            .buttonStyle(AppButtonStyle(.prominent))
+            .primaryButtonStyle()
         }
     }
 }

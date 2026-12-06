@@ -5,8 +5,6 @@ nonisolated struct VideoJob {
     let url: URL
     let byteSize: Int64
     var info: VideoInfo?
-    /// For Trim: the part to keep.
-    var trim: TimeRange?
     /// For Export frame: the chosen moment, in seconds.
     var frameTime: Double?
 }
@@ -49,7 +47,7 @@ nonisolated struct VideoProcessor {
         case .compress: produced = try await compress(job, settings.compress, workDir, progress)
         case .downscale: produced = try await downscale(job, settings.downscale, workDir, progress)
         case .convert: produced = try await convert(job, settings.convert, workDir, progress)
-        case .trim: produced = try await trim(job, settings.trim, workDir, progress)
+        case .edit: throw MagickError(message: "Edit exports all clips together. Use processEdit.")
         case .frame: produced = try await exportFrames(job, settings, workDir, progress)
         }
 
@@ -317,47 +315,6 @@ nonisolated struct VideoProcessor {
         return Produced(files: [(output, sameFormat ? "_converted" : "")], ext: format.ext, note: note)
     }
 
-    // MARK: Trim
-
-    private func trim(_ job: VideoJob, _ s: VideoTrimSettings, _ workDir: URL,
-                      _ progress: @escaping Progress) async throws -> Produced {
-        let info = try requireInfo(job)
-        guard let range = job.trim else { throw ItemSkip(message: "No trim range set for this video.") }
-        let length = range.end - range.start
-        guard length > 0.05 else { throw MagickError(message: "The trim range is too short.") }
-        if range.start <= 0.01 && range.end >= info.duration - 0.01 {
-            throw ItemSkip(message: "The range covers the whole video.")
-        }
-
-        let inExt = job.url.pathExtension.lowercased()
-        let start = String(format: "%.3f", range.start)
-        let duration = String(format: "%.3f", length)
-        var arguments = ["-ss", start, "-i", input(job.url), "-t", duration, "-map", "0:v:0", "-map", "0:a?"]
-
-        let outExt: String
-        let note: String
-        switch s.mode {
-        case .fast:
-            // Copying can only cut on keyframes, so the start may be a little earlier than asked.
-            outExt = inExt.isEmpty ? "mp4" : inExt
-            arguments += ["-c", "copy", "-avoid_negative_ts", "make_zero"]
-            note = "\(formatTime(range.start)) – \(formatTime(range.end)), no re-encode"
-        case .precise:
-            let codec: VideoCodec = info.videoCodec == "hevc" ? .hevc : .h264
-            try requireEncoder(codec == .h264 ? "libx264" : "libx265")
-            outExt = ["mp4", "mov", "mkv", "m4v"].contains(inExt) ? inExt : "mp4"
-            arguments += videoArguments(codec: codec, crf: codec == .h264 ? 18 : 22, speed: .balanced, info: info)
-            arguments += info.hasAudio ? ["-c:a", "aac", "-b:a", "192k"] : ["-an"]
-            if outExt != "mkv" { arguments += ["-movflags", "+faststart"] }
-            note = "\(formatTime(range.start)) – \(formatTime(range.end))"
-        }
-
-        let output = workDir.appendingPathComponent("out.\(outExt)")
-        arguments.append(output.path)
-        try await run(arguments, duration: length, progress)
-        return Produced(files: [(output, "_trimmed")], ext: outExt, note: note)
-    }
-
     // MARK: Export frames
 
     private func exportFrames(_ job: VideoJob, _ settings: VideoProcessorSettings, _ workDir: URL,
@@ -405,6 +362,150 @@ nonisolated struct VideoProcessor {
 
         let note = files.count == 1 ? "frame at \(formatTime(times[0]))" : "\(files.count) frames"
         return Produced(files: files, ext: plan.ext, note: note)
+    }
+
+    // MARK: Edit (trim, cut and join clips)
+
+    /// Exports the clips, in order, as one video named after `baseName`.
+    func processEdit(clips: [VideoClip],
+                     settings s: VideoEditSettings,
+                     baseName: String,
+                     outputDirectory: URL,
+                     progress: @escaping @Sendable (Double) -> Void) async throws -> (url: URL, note: String) {
+        let clips = clips.filter { $0.length >= 0.05 }
+        guard !clips.isEmpty else { throw MagickError(message: "There are no clips to export.") }
+        let workDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Ringan-video", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: workDir) }
+
+        let singleSource = Set(clips.map(\.url)).count == 1
+        let produced: (url: URL, ext: String, note: String)
+        if s.mode == .fast && singleSource {
+            produced = try await editByCopying(clips, keepAudio: s.keepAudio, workDir, progress)
+        } else {
+            produced = try await editByEncoding(clips, s, workDir, progress)
+        }
+
+        let trimmedOnly = clips.count == 1
+        let suffix = trimmedOnly ? "_trimmed" : "_edited"
+        try? FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
+        var reserved = Set<String>()
+        let destination = OutputNaming.uniqueURL(directory: outputDirectory,
+                                                 stem: OutputNaming.sanitize(baseName) + suffix,
+                                                 ext: produced.ext,
+                                                 reserved: &reserved)
+        try FileManager.default.moveItem(at: produced.url, to: destination)
+        return (destination, produced.note)
+    }
+
+    /// Every clip is scaled to one size and frame rate, then joined, so clips from any videos fit together.
+    private func editByEncoding(_ clips: [VideoClip], _ s: VideoEditSettings, _ workDir: URL,
+                                _ progress: @escaping Progress) async throws -> (url: URL, ext: String, note: String) {
+        try requireEncoder(s.codec == .h264 ? "libx264" : "libx265")
+        try requireEncoder("aac")
+
+        let size = s.outputSize(for: clips)
+        let width = Int(size.width), height = Int(size.height)
+        let fps = s.outputFPS(for: clips)
+        let fpsText = String(format: "%.3f", fps)
+        let tenBit = s.codec == .hevc && clips.contains { $0.info.isTenBit }
+        let pixelFormat = tenBit ? "yuv420p10le" : "yuv420p"
+        let withAudio = s.keepAudio && clips.contains { $0.info.hasAudio }
+
+        var arguments: [String] = []
+        for clip in clips {
+            arguments += ["-ss", String(format: "%.3f", clip.start), "-t", String(format: "%.3f", clip.length),
+                          "-i", input(clip.url)]
+        }
+
+        let shape = s.fit == .fit
+            ? "scale=\(width):\(height):force_original_aspect_ratio=decrease,pad=\(width):\(height):(ow-iw)/2:(oh-ih)/2:color=black"
+            : "scale=\(width):\(height):force_original_aspect_ratio=increase,crop=\(width):\(height)"
+        var graph: [String] = []
+        var joined = ""
+        for (index, clip) in clips.enumerated() {
+            let length = String(format: "%.3f", clip.length)
+            graph.append("[\(index):v:0]\(shape),setsar=1,fps=\(fpsText),format=\(pixelFormat),setpts=PTS-STARTPTS[v\(index)]")
+            joined += "[v\(index)]"
+            if withAudio {
+                if clip.info.hasAudio {
+                    graph.append("[\(index):a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=duration=\(length),asetpts=PTS-STARTPTS[a\(index)]")
+                } else {
+                    // Silence, so the sound of later clips stays in step with their pictures.
+                    graph.append("anullsrc=channel_layout=stereo:sample_rate=48000,aformat=sample_fmts=fltp,atrim=duration=\(length)[a\(index)]")
+                }
+                joined += "[a\(index)]"
+            }
+        }
+        graph.append("\(joined)concat=n=\(clips.count):v=1:a=\(withAudio ? 1 : 0)[v]\(withAudio ? "[a]" : "")")
+
+        arguments += ["-filter_complex", graph.joined(separator: ";"), "-map", "[v]"]
+        if withAudio { arguments += ["-map", "[a]"] }
+        let crf = s.quality.crf(for: s.codec)
+        switch s.codec {
+        case .h264:
+            arguments += ["-c:v", "libx264", "-preset", s.speed.preset, "-crf", String(crf), "-pix_fmt", pixelFormat]
+        case .hevc:
+            arguments += ["-c:v", "libx265", "-preset", s.speed.preset, "-crf", String(crf), "-pix_fmt", pixelFormat,
+                          "-x265-params", "log-level=error"]
+            if s.container != .mkv { arguments += ["-tag:v", "hvc1"] }
+        }
+        if withAudio { arguments += ["-c:a", "aac", "-b:a", "192k"] }
+        if s.container != .mkv { arguments += ["-movflags", "+faststart"] }
+
+        let output = workDir.appendingPathComponent("out.\(s.container.ext)")
+        arguments.append(output.path)
+        let total = clips.reduce(0) { $0 + $1.length }
+        try await run(arguments, duration: total, progress)
+
+        var note = clips.count == 1
+            ? "\(formatTime(clips[0].start)) – \(formatTime(clips[0].end))"
+            : "\(clips.count) clips, \(formatDuration(total))"
+        note += ", \(width) × \(height), \(Int(fps.rounded())) fps"
+        if clips.contains(where: { $0.info.isHDR }) && !tenBit { note += ", HDR became SDR" }
+        return (output, s.container.ext, note)
+    }
+
+    /// Clips from one video are cut without re-encoding and joined. Instant, but cuts land on keyframes.
+    private func editByCopying(_ clips: [VideoClip], keepAudio: Bool, _ workDir: URL,
+                               _ progress: @escaping Progress) async throws -> (url: URL, ext: String, note: String) {
+        let inExt = clips[0].url.pathExtension.lowercased()
+        let ext = ["mp4", "mov", "m4v", "mkv"].contains(inExt) ? inExt : "mkv"
+        let total = clips.reduce(0) { $0 + $1.length }
+        var parts: [URL] = []
+        var done = 0.0
+        for (index, clip) in clips.enumerated() {
+            let part = workDir.appendingPathComponent("part-\(index).\(ext)")
+            var arguments = ["-ss", String(format: "%.3f", clip.start), "-i", input(clip.url),
+                             "-t", String(format: "%.3f", clip.length), "-map", "0:v:0"]
+            arguments += keepAudio ? ["-map", "0:a?"] : ["-an"]
+            arguments += ["-c", "copy", "-avoid_negative_ts", "make_zero", part.path]
+            let share = clip.length / max(total, 0.001)
+            let before = done
+            try await run(arguments, duration: clip.length) { progress((before + $0 * share) * 0.9) }
+            done += share
+            parts.append(part)
+        }
+
+        let output = workDir.appendingPathComponent("out.\(ext)")
+        if parts.count == 1 {
+            try FileManager.default.moveItem(at: parts[0], to: output)
+        } else {
+            let list = workDir.appendingPathComponent("list.txt")
+            let lines = parts.map { "file '\($0.path.replacingOccurrences(of: "'", with: "'\\''"))'" }
+            try lines.joined(separator: "\n").write(to: list, atomically: true, encoding: .utf8)
+            var arguments = ["-f", "concat", "-safe", "0", "-i", list.path, "-c", "copy"]
+            if ext != "mkv" { arguments += ["-movflags", "+faststart"] }
+            arguments.append(output.path)
+            try await run(arguments, duration: total) { progress(0.9 + $0 * 0.1) }
+        }
+        progress(1)
+        let note = clips.count == 1
+            ? "\(formatTime(clips[0].start)) – \(formatTime(clips[0].end)), no re-encode"
+            : "\(clips.count) clips, \(formatDuration(total)), no re-encode"
+        return (output, ext, note)
     }
 
     // MARK: Shared pieces

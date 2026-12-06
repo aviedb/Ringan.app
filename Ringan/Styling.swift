@@ -168,17 +168,22 @@ struct AppButtonStyle: ButtonStyle {
 /// see-through areas, so those areas are easy to tell from white.
 struct TransparencyGrid: View {
     var cell: CGFloat = 12
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        Canvas { context, size in
-            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white))
+        // Softer squares in Dark Mode, so a transparent area doesn't glare.
+        let dark = colorScheme == .dark
+        let base = dark ? Color(white: 0.20) : Color.white
+        let squareColor = dark ? Color(white: 0.26) : Color(white: 0.9)
+        return Canvas { context, size in
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(base))
             let rows = Int((size.height / cell).rounded(.up))
             let columns = Int((size.width / cell).rounded(.up))
             guard rows > 0, columns > 0 else { return }
             for row in 0..<rows {
                 for column in 0..<columns where (row + column) % 2 == 0 {
                     let square = CGRect(x: CGFloat(column) * cell, y: CGFloat(row) * cell, width: cell, height: cell)
-                    context.fill(Path(square), with: .color(Color(white: 0.9)))
+                    context.fill(Path(square), with: .color(squareColor))
                 }
             }
         }

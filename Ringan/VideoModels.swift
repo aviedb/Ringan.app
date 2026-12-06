@@ -1,8 +1,9 @@
 import Foundation
+import CoreGraphics
 
 // MARK: - What we know about a video (from ffprobe)
 
-nonisolated struct VideoInfo {
+nonisolated struct VideoInfo: Equatable {
     var duration: Double
     /// Width and height as the video is DISPLAYED (a phone video stored sideways is swapped).
     var width: Int
@@ -26,7 +27,7 @@ nonisolated struct TimeRange {
 // MARK: - Actions
 
 nonisolated enum VideoAction: String, CaseIterable, Identifiable {
-    case optimize, compress, downscale, convert, trim, frame
+    case optimize, compress, downscale, convert, edit, frame
 
     var id: String { rawValue }
 
@@ -36,7 +37,7 @@ nonisolated enum VideoAction: String, CaseIterable, Identifiable {
         case .compress: return "Compress to size"
         case .downscale: return "Downscale"
         case .convert: return "Convert format"
-        case .trim: return "Trim"
+        case .edit: return "Edit"
         case .frame: return "Export frame"
         }
     }
@@ -47,7 +48,7 @@ nonisolated enum VideoAction: String, CaseIterable, Identifiable {
         case .compress: return "Get each video under a size you choose, like 25 MB."
         case .downscale: return "Reduce the resolution or frame rate, such as 4K down to 1080p."
         case .convert: return "MP4, MOV, MKV, WebM, GIF, animated WebP, or just the audio."
-        case .trim: return "Cut the start and end, with a preview of the frames."
+        case .edit: return "Trim, cut, reorder and join clips into one video."
         case .frame: return "Save any frame as an image, in any image format."
         }
     }
@@ -58,7 +59,7 @@ nonisolated enum VideoAction: String, CaseIterable, Identifiable {
         case .compress: return "arrow.down.right.and.arrow.up.left"
         case .downscale: return "arrow.down.right.square"
         case .convert: return "arrow.triangle.2.circlepath"
-        case .trim: return "scissors"
+        case .edit: return "scissors"
         case .frame: return "camera.viewfinder"
         }
     }
@@ -69,7 +70,7 @@ nonisolated enum VideoAction: String, CaseIterable, Identifiable {
         case .compress: return "Compress"
         case .downscale: return "Downscale"
         case .convert: return "Convert"
-        case .trim: return "Trim"
+        case .edit: return "Export"
         case .frame: return "Export frames from"
         }
     }
@@ -299,17 +300,6 @@ nonisolated struct VideoDownscaleSettings: Codable {
     }
 }
 
-nonisolated enum TrimMode: String, CaseIterable, Identifiable, Codable {
-    case precise = "Precise (re-encodes)"
-    case fast = "Fast (no re-encode)"
-
-    var id: String { rawValue }
-}
-
-nonisolated struct VideoTrimSettings: Codable {
-    var mode: TrimMode = .precise
-}
-
 nonisolated struct VideoConvertSettings: Codable {
     var format: VideoFormat = .mp4H264
     var quality: VideoQuality = .balanced
@@ -332,8 +322,111 @@ nonisolated struct VideoProcessorSettings {
     var compress = VideoCompressSettings()
     var downscale = VideoDownscaleSettings()
     var convert = VideoConvertSettings()
-    var trim = VideoTrimSettings()
     var frame = FrameSettings()
     /// The image format for exported frames (same options as the image Convert tool).
     var frameFormat = ConvertSettings(target: "png", useOther: false, otherExtension: "", quality: 90)
+}
+
+// MARK: - Edit: clips on a timeline
+
+/// One piece of the edit: a stretch of a source video. Splitting or duplicating makes more clips from one source.
+nonisolated struct VideoClip: Identifiable, Equatable {
+    let id: UUID
+    /// The video in the list this clip comes from.
+    let sourceID: UUID
+    let url: URL
+    let info: VideoInfo
+    /// The part of the source to keep, in seconds.
+    var start: Double
+    var end: Double
+
+    init(id: UUID = UUID(), sourceID: UUID, url: URL, info: VideoInfo, start: Double, end: Double) {
+        self.id = id
+        self.sourceID = sourceID
+        self.url = url
+        self.info = info
+        self.start = start
+        self.end = end
+    }
+
+    var length: Double { max(0, end - start) }
+    var sourceDuration: Double { info.duration }
+    var displaySize: CGSize { CGSize(width: info.width, height: info.height) }
+    var isTrimmed: Bool { start > 0.01 || end < sourceDuration - 0.01 }
+
+    static func == (a: VideoClip, b: VideoClip) -> Bool {
+        a.id == b.id && a.start == b.start && a.end == b.end && a.url == b.url
+    }
+}
+
+/// Clips shorter than this can't be made by trimming or splitting.
+nonisolated let minimumClipLength = 0.1
+
+nonisolated enum EditMode: String, CaseIterable, Identifiable, Codable {
+    case precise = "Precise (re-encodes)"
+    case fast = "Fast (no re-encode)"
+
+    var id: String { rawValue }
+}
+
+/// The size of the finished video.
+nonisolated enum EditSize: Codable, Hashable {
+    case firstClip
+    case largestClip
+    case height(Int)
+}
+
+/// What happens to a clip whose shape differs from the finished video's.
+nonisolated enum EditFit: String, CaseIterable, Identifiable, Codable {
+    case fit = "Fit, with black bars"
+    case fill = "Crop to fill"
+
+    var id: String { rawValue }
+}
+
+nonisolated enum EditContainer: String, CaseIterable, Identifiable, Codable {
+    case mp4 = "MP4"
+    case mov = "MOV"
+    case mkv = "MKV"
+
+    var id: String { rawValue }
+    var ext: String { rawValue.lowercased() }
+}
+
+nonisolated struct VideoEditSettings: Codable, Equatable {
+    var mode: EditMode = .precise
+    var size: EditSize = .firstClip
+    var fit: EditFit = .fit
+    /// 0 uses the first clip's frame rate.
+    var fps = 0
+    var codec: VideoCodec = .h264
+    var container: EditContainer = .mp4
+    var quality: VideoQuality = .high
+    var speed: EncodeSpeed = .balanced
+    var keepAudio = true
+
+    /// The finished video's size in pixels (always even), from the clips' displayed sizes.
+    func outputSize(for clips: [VideoClip]) -> CGSize {
+        guard let first = clips.first else { return CGSize(width: 1280, height: 720) }
+        var base = first.displaySize
+        if case .largestClip = size {
+            base = clips.map(\.displaySize).max { $0.width * $0.height < $1.width * $1.height } ?? base
+        }
+        guard base.width > 0, base.height > 0 else { return CGSize(width: 1280, height: 720) }
+        var width = base.width
+        var height = base.height
+        if case .height(let target) = size {
+            width = base.width * Double(target) / base.height
+            height = Double(target)
+        }
+        func even(_ value: Double) -> Double { max(2, (value / 2).rounded() * 2) }
+        return CGSize(width: even(width), height: even(height))
+    }
+
+    /// The finished video's frame rate.
+    func outputFPS(for clips: [VideoClip]) -> Double {
+        if fps > 0 { return Double(fps) }
+        let first = clips.first?.info.fps ?? 30
+        return first.isFinite && first > 1 ? min(first, 120) : 30
+    }
 }
