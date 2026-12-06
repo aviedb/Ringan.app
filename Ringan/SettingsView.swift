@@ -4,17 +4,164 @@ import ServiceManagement
 
 private let numberFormat = FloatingPointFormatStyle<Double>.number.grouping(.never)
 
-struct SettingsView: View {
-    var body: some View {
-        TabView {
-            WatchedFoldersTab()
-                .tabItem { Label("Watched Folders", systemImage: "folder.badge.gearshape") }
-            GeneralTab()
-                .tabItem { Label("General", systemImage: "gearshape") }
-            BackgroundModelSettingsTab()
-                .tabItem { Label("Models", systemImage: "cpu") }
+// MARK: - Panes
+
+/// The panes of the Settings window. `AppContext` shows them as native toolbar tabs, like most Mac apps.
+enum SettingsPane: Int, CaseIterable, Identifiable {
+    case general
+    case folders
+    case actions
+    case tools
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .general: return "General"
+        case .folders: return "Watched Folders"
+        case .actions: return "Actions"
+        case .tools: return "Tools"
         }
-        .frame(minWidth: 600, minHeight: 420)
+    }
+
+    var symbol: String {
+        switch self {
+        case .general: return "gearshape"
+        case .folders: return "folder.badge.gearshape"
+        case .actions: return "slider.horizontal.3"
+        case .tools: return "wrench.and.screwdriver"
+        }
+    }
+
+    /// Every pane has the same width, so the window only grows or shrinks downward when you switch tabs.
+    static let width: CGFloat = 700
+
+    var height: CGFloat {
+        switch self {
+        case .general: return 760
+        case .folders: return 480
+        case .actions: return 400
+        case .tools: return 680
+        }
+    }
+}
+
+struct SettingsPaneView: View {
+    let pane: SettingsPane
+
+    var body: some View {
+        Group {
+            switch pane {
+            case .general: GeneralPane()
+            case .folders: WatchedFoldersPane()
+            case .actions: ActionsPane()
+            case .tools: ToolsPane()
+            }
+        }
+        .frame(width: SettingsPane.width, height: pane.height)
+    }
+}
+
+// MARK: - General
+
+private struct GeneralPane: View {
+    @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var updates: UpdateController
+    @AppStorage("showMenuBarIcon") private var showMenuBarIcon = true
+
+    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var loginMessage: String?
+
+    private var dockCaption: String {
+        switch settings.dockMode {
+        case .whileOpen: return "The Dock icon shows only while a Ringan window is open."
+        case .always: return "The Dock icon is always visible."
+        case .never: return "No Dock icon. Open Ringan from the menu bar. If the menu bar icon is hidden too, the Dock icon shows while a window is open."
+        }
+    }
+
+    var body: some View {
+        Form {
+            Section("Startup") {
+                Toggle("Launch at login", isOn: loginBinding)
+                if let loginMessage {
+                    Text(loginMessage)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+                Toggle("Open the main window at startup", isOn: $settings.showWindowAtLaunch)
+            }
+
+            Section {
+                Picker("Dock icon", selection: $settings.dockMode) {
+                    ForEach(DockMode.allCases) { Text($0.rawValue).tag($0) }
+                }
+                Toggle("Show in menu bar", isOn: $showMenuBarIcon)
+            } header: {
+                Text("Dock & Menu Bar")
+            } footer: {
+                Text(dockCaption)
+            }
+
+            Section {
+                LabeledContent("Show the floating preview") {
+                    HStack(spacing: 12) {
+                        Button("Try It") { FloatingPreview.shared.demo() }
+                            .disabled(!settings.showFloatingPreview)
+                        Toggle("Show the floating preview", isOn: $settings.showFloatingPreview)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                    }
+                }
+            } header: {
+                Text("Floating Preview")
+            } footer: {
+                Text("Shown while a watched folder or a Finder quick action works, then shows the space saved. Click it to reveal the file.")
+            }
+
+            Section {
+                Toggle("Press Esc twice to clear files", isOn: $settings.confirmEscToClear)
+            } header: {
+                Text("Main Window")
+            } footer: {
+                Text("When off, one Esc clears the files right away. Either way, ⌘Z brings them back.")
+            }
+
+            UpdatesSection(checksAutomatically: Binding(get: { updates.automaticallyChecks },
+                                                        set: { updates.automaticallyChecks = $0 }),
+                           downloadsAutomatically: Binding(get: { updates.automaticallyDownloads },
+                                                           set: { updates.automaticallyDownloads = $0 }),
+                           currentVersion: UpdateController.currentVersion,
+                           lastCheck: updates.lastCheck,
+                           availableVersion: updates.availableVersion,
+                           canCheck: updates.canCheckForUpdates,
+                           check: { updates.checkForUpdates() })
+        }
+        .formStyle(.grouped)
+    }
+
+    private var loginBinding: Binding<Bool> {
+        Binding(
+            get: { launchAtLogin },
+            set: { newValue in
+                do {
+                    if newValue {
+                        try SMAppService.mainApp.register()
+                        // Launching at login means starting quietly in the background.
+                        settings.showWindowAtLaunch = false
+                    } else {
+                        try SMAppService.mainApp.unregister()
+                    }
+                    loginMessage = nil
+                } catch {
+                    loginMessage = error.localizedDescription
+                }
+                let status = SMAppService.mainApp.status
+                launchAtLogin = status == .enabled
+                if status == .requiresApproval {
+                    loginMessage = "Approve Ringan in System Settings ▸ General ▸ Login Items."
+                }
+            })
     }
 }
 
@@ -26,23 +173,41 @@ private enum FolderSelection: Hashable {
     case pdf(UUID)
 }
 
-private struct WatchedFoldersTab: View {
+private struct WatchedFoldersPane: View {
     @EnvironmentObject private var imageStore: RuleStore
     @EnvironmentObject private var videoStore: VideoRuleStore
     @EnvironmentObject private var pdfStore: PDFRuleStore
+    @EnvironmentObject private var watcher: WatchManager
+    @EnvironmentObject private var videoWatcher: VideoWatchManager
+    @EnvironmentObject private var pdfWatcher: PDFWatchManager
     @State private var selection: FolderSelection?
 
     private var isEmpty: Bool {
         imageStore.rules.isEmpty && videoStore.rules.isEmpty && pdfStore.rules.isEmpty
     }
 
+    private var savedThisSession: Int64 {
+        watcher.totalSavedBytes + videoWatcher.totalSavedBytes + pdfWatcher.totalSavedBytes
+    }
+
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-                .frame(width: 260)
-            Divider()
-            detail
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        if isEmpty {
+            ContentUnavailableView {
+                Label("No Watched Folders", systemImage: "folder.badge.gearshape")
+            } description: {
+                Text("New files in a watched folder are processed in the background.")
+            } actions: {
+                addMenu
+                    .fixedSize()
+            }
+        } else {
+            HStack(spacing: 0) {
+                sidebar
+                    .frame(width: 250)
+                Divider()
+                detail
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
     }
 
@@ -50,47 +215,49 @@ private struct WatchedFoldersTab: View {
 
     private var sidebar: some View {
         VStack(spacing: 0) {
-            if isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "folder.badge.plus")
-                        .font(.system(size: 30))
-                        .foregroundStyle(.tertiary)
-                    Text("No watched folders yet")
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                List(selection: $selection) {
-                    if !imageStore.rules.isEmpty {
-                        Section("Images") {
-                            ForEach($imageStore.rules) { $rule in
-                                FolderRow(rule: $rule)
-                                    .tag(FolderSelection.image(rule.id))
-                                    .contextMenu { menu(for: rule.folderURL, selection: .image(rule.id)) }
-                            }
-                        }
-                    }
-                    if !videoStore.rules.isEmpty {
-                        Section("Videos") {
-                            ForEach($videoStore.rules) { $rule in
-                                VideoFolderRow(rule: $rule)
-                                    .tag(FolderSelection.video(rule.id))
-                                    .contextMenu { menu(for: rule.folderURL, selection: .video(rule.id)) }
-                            }
-                        }
-                    }
-                    if !pdfStore.rules.isEmpty {
-                        Section("PDFs") {
-                            ForEach($pdfStore.rules) { $rule in
-                                PDFFolderRow(rule: $rule)
-                                    .tag(FolderSelection.pdf(rule.id))
-                                    .contextMenu { menu(for: rule.folderURL, selection: .pdf(rule.id)) }
-                            }
+            List(selection: $selection) {
+                if !imageStore.rules.isEmpty {
+                    Section("Images") {
+                        ForEach($imageStore.rules) { $rule in
+                            WatchedFolderRow(path: rule.path, name: rule.folderName,
+                                             subtitle: rule.task == .optimize
+                                                ? "Smart optimize · \(rule.optimize.level.rawValue)"
+                                                : rule.task.shortTitle,
+                                             enabled: $rule.enabled)
+                                .tag(FolderSelection.image(rule.id))
+                                .contextMenu { menu(for: rule.folderURL, selection: .image(rule.id)) }
                         }
                     }
                 }
-                .listStyle(.sidebar)
+                if !videoStore.rules.isEmpty {
+                    Section("Videos") {
+                        ForEach($videoStore.rules) { $rule in
+                            WatchedFolderRow(path: rule.path, name: rule.folderName,
+                                             subtitle: rule.task == .optimize
+                                                ? "Smart optimize · \(rule.optimize.codec.rawValue)"
+                                                : rule.task.shortTitle,
+                                             enabled: $rule.enabled)
+                                .tag(FolderSelection.video(rule.id))
+                                .contextMenu { menu(for: rule.folderURL, selection: .video(rule.id)) }
+                        }
+                    }
+                }
+                if !pdfStore.rules.isEmpty {
+                    Section("PDFs") {
+                        ForEach($pdfStore.rules) { $rule in
+                            WatchedFolderRow(path: rule.path, name: rule.folderName,
+                                             subtitle: rule.task == .optimize
+                                                ? "Smart optimize · \(rule.optimize.level.rawValue)"
+                                                : rule.task.shortTitle,
+                                             enabled: $rule.enabled)
+                                .tag(FolderSelection.pdf(rule.id))
+                                .contextMenu { menu(for: rule.folderURL, selection: .pdf(rule.id)) }
+                        }
+                    }
+                }
             }
+            .listStyle(.sidebar)
+            .onDeleteCommand { if let selection { remove(selection) } }
 
             Divider()
 
@@ -98,9 +265,9 @@ private struct WatchedFoldersTab: View {
                 Menu {
                     addButtons
                 } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 12, weight: .semibold))
-                        .frame(width: 30, height: 24)
+                    Label("Watch a Folder", systemImage: "plus")
+                        .labelStyle(.iconOnly)
+                        .frame(width: 24, height: 22)
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
@@ -110,12 +277,23 @@ private struct WatchedFoldersTab: View {
                     if let selection { remove(selection) }
                 }
                 .disabled(selection == nil)
-                Spacer()
+                .accessibilityLabel("Stop Watching")
+                Spacer(minLength: 8)
+                if savedThisSession > 0 {
+                    Text("\(formatBytes(savedThisSession)) saved this session")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .padding(.trailing, 8)
+                }
             }
             .padding(.horizontal, 6)
-            .frame(height: 32)
-            .background(.bar)
+            .frame(height: 30)
         }
+    }
+
+    private var addMenu: some View {
+        Menu("Add Folder…") { addButtons }
     }
 
     @ViewBuilder
@@ -128,6 +306,7 @@ private struct WatchedFoldersTab: View {
     @ViewBuilder
     private func menu(for url: URL, selection: FolderSelection) -> some View {
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+        Divider()
         Button("Stop Watching", role: .destructive) { remove(selection) }
     }
 
@@ -154,25 +333,7 @@ private struct WatchedFoldersTab: View {
     }
 
     private var placeholder: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "folder.badge.gearshape")
-                .font(.system(size: 44, weight: .light))
-                .foregroundStyle(.tertiary)
-            Text(isEmpty ? "Process new files automatically" : "Select a folder")
-                .font(.title3.weight(.semibold))
-            Text("New images, videos or PDFs that land in a watched folder are processed in the background, with no window needed. A small card in the corner of the screen shows the progress.")
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 380)
-            HStack(spacing: 8) {
-                Button("Image Folder…") { addFolder(.image) }
-                Button("Video Folder…") { addFolder(.video) }
-                Button("PDF Folder…") { addFolder(.pdf) }
-            }
-            .controlSize(.large)
-            .padding(.top, 4)
-        }
-        .padding(32)
+        ContentUnavailableView("Select a Folder", systemImage: "folder")
     }
 
     // MARK: Actions
@@ -215,47 +376,79 @@ struct SidebarButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 12, weight: .semibold))
-                .frame(width: 30, height: 24)
+                .frame(width: 24, height: 22)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(AppButtonStyle(.plain))
-        .foregroundStyle(isEnabled ? Color.primary : Color.secondary.opacity(0.45))
+        .buttonStyle(.borderless)
         .help(help)
     }
 }
 
-struct FolderRow: View {
-    @Binding var rule: WatchRule
-
-    private var subtitle: String {
-        if rule.task == .optimize { return "Smart optimize · \(rule.optimize.level.rawValue)" }
-        return rule.task.shortTitle
-    }
+/// One row in the watched-folder list: the folder's own Finder icon, its name, what it does, and an on/off switch.
+struct WatchedFolderRow: View {
+    let path: String
+    let name: String
+    let subtitle: String
+    @Binding var enabled: Bool
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "folder.fill")
-                .font(.system(size: 13))
-                .foregroundStyle(.white)
-                .frame(width: 28, height: 28)
-                .background(rule.enabled ? Color.accentColor : Color.gray.opacity(0.55),
-                            in: RoundedRectangle(cornerRadius: 7))
+        HStack(spacing: 8) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: path))
+                .resizable()
+                .frame(width: 24, height: 24)
+                .opacity(enabled ? 1 : 0.45)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(rule.folderName)
+                Text(name)
                     .lineLimit(1)
-                Text(subtitle)
+                Text(enabled ? subtitle : "Paused")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
-            Toggle("", isOn: $rule.enabled)
+            Toggle("Watch \(name)", isOn: $enabled)
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.mini)
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 2)
+    }
+}
+
+/// The top of one watched folder's settings. Body and caption sizes only.
+struct WatchedFolderHeader: View {
+    let path: String
+    let name: String
+    @Binding var enabled: Bool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: path))
+                .resizable()
+                .frame(width: 32, height: 32)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name)
+                    .fontWeight(.semibold)
+                    .lineLimit(1)
+                Text((path as NSString).abbreviatingWithTildeInPath)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(path)
+            }
+            Spacer(minLength: 8)
+            Button("Show in Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+            }
+            Toggle("Watching", isOn: $enabled)
+                .toggleStyle(.switch)
+                .controlSize(.small)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
     }
 }
 
@@ -314,31 +507,7 @@ struct RuleDetail: View {
     // MARK: Header
 
     private var header: some View {
-        HStack(spacing: 12) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: rule.path))
-                .resizable()
-                .frame(width: 44, height: 44)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(rule.folderName)
-                    .font(.title3.weight(.semibold))
-                    .lineLimit(1)
-                Text(rule.path)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            Spacer(minLength: 8)
-            Toggle("Watching", isOn: $rule.enabled)
-                .toggleStyle(.switch)
-            Button {
-                NSWorkspace.shared.activateFileViewerSelecting([rule.folderURL])
-            } label: {
-                Image(systemName: "magnifyingglass")
-            }
-            .help("Show in Finder")
-        }
-        .padding(16)
+        WatchedFolderHeader(path: rule.path, name: rule.folderName, enabled: $rule.enabled)
     }
 
     // MARK: Options per action
@@ -385,7 +554,7 @@ struct RuleDetail: View {
             if ExternalTool.jpegoptim == nil || ExternalTool.pngquant == nil {
                 Label("Install the optimizers once in Terminal:  brew install jpegoptim pngquant",
                       systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout)
+                    .font(.caption)
                     .foregroundStyle(.orange)
                     .textSelection(.enabled)
             }
@@ -445,55 +614,39 @@ struct RuleDetail: View {
 
         case .metadata:
             Text("Strips EXIF, GPS and camera data. The photo is rotated upright first, and the color profile is removed too.")
-                .font(.callout)
+                .font(.caption)
                 .foregroundStyle(.secondary)
         }
     }
 }
 
-// MARK: - General
 
-private struct GeneralTab: View {
+// MARK: - Actions
+
+private struct ActionsPane: View {
     @EnvironmentObject private var settings: AppSettings
-    @EnvironmentObject private var app: AppState
-    @EnvironmentObject private var watcher: WatchManager
-    @EnvironmentObject private var videoWatcher: VideoWatchManager
-    @EnvironmentObject private var pdfWatcher: PDFWatchManager
     @EnvironmentObject private var history: JobHistory
-    @EnvironmentObject private var updates: UpdateController
-    @AppStorage("showMenuBarIcon") private var showMenuBarIcon = true
-
     @State private var confirmClearHistory = false
-    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
-    @State private var loginMessage: String?
+    @State private var confirmReset = false
 
-    private var dockCaption: String {
-        switch settings.dockMode {
-        case .whileOpen: return "Ringan lives in the menu bar and shows a Dock icon only while one of its windows is open."
-        case .always: return "The Dock icon is always visible."
-        case .never: return "No Dock icon at all. Use the menu bar icon to open Ringan. (If the menu bar icon is hidden too, the Dock icon appears while a window is open.)"
-        }
+    private var historySummary: String {
+        if history.isEmpty { return "No runs yet" }
+        let runs = history.jobs.count
+        return "\(formatBytes(history.totalSavedBytes)) saved · \(runs) \(runs == 1 ? "run" : "runs"), \(history.totalFiles) \(history.totalFiles == 1 ? "file" : "files")"
     }
 
     var body: some View {
         Form {
             Section {
-                Picker("Dock icon", selection: $settings.dockMode) {
-                    ForEach(DockMode.allCases) { Text($0.rawValue).tag($0) }
+                Picker("Strength", selection: $settings.quickLevel) {
+                    Text("Balanced").tag(OptimizeLevel.balanced)
+                    Text("Aggressive").tag(OptimizeLevel.aggressive)
                 }
-                Toggle("Show the icon in the menu bar", isOn: $showMenuBarIcon)
+                .pickerStyle(.segmented)
             } header: {
-                Text("Dock & menu bar")
+                Text("Finder Quick Compress")
             } footer: {
-                Text(dockCaption)
-            }
-
-            Section {
-                Toggle("Press Esc twice to clear files", isOn: $settings.confirmEscToClear)
-            } header: {
-                Text("Files")
-            } footer: {
-                Text("Esc clears the files in the main window. When this is on, the first Esc shows a reminder and a second Esc within a few seconds clears them. When off, one Esc clears them right away. Either way, ⌘Z brings them back.")
+                Text("Right-click files in Finder ▸ Services ▸ Quick compress (Ringan). Saves a smaller copy next to the original.")
             }
 
             Section {
@@ -505,140 +658,132 @@ private struct GeneralTab: View {
             } header: {
                 Text("History")
             } footer: {
-                Text("The main window shows your last runs and the total space saved. Only file names and sizes are kept, on this Mac. Turning history off stops recording and hides it, without deleting it.")
+                Text("Only file names and sizes are kept, on this Mac.")
             }
             .confirmationDialog("Clear history?", isPresented: $confirmClearHistory) {
                 Button("Clear History", role: .destructive) { history.clear() }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This removes \(history.jobs.count) recent \(history.jobs.count == 1 ? "run" : "runs") and resets the \(formatBytes(history.totalSavedBytes)) saved total. It can't be undone. Your files aren't touched.")
+                Text("This removes \(history.jobs.count) recent \(history.jobs.count == 1 ? "run" : "runs") and resets the \(formatBytes(history.totalSavedBytes)) saved total. Your files aren't touched.")
             }
 
             Section {
-                LabeledContent("Each action remembers its settings") {
-                    Button("Reset to Defaults") { AppContext.shared.workspace.resetAllSettings() }
+                LabeledContent("Each action remembers its last settings") {
+                    Button("Reset to Defaults…") { confirmReset = true }
                 }
             } header: {
-                Text("Action settings")
-            } footer: {
-                Text("Target sizes, formats, strengths and the other choices you make are kept between launches.")
+                Text("Action Settings")
             }
-
-            Section {
-                Button("Open Ringan Help") { AppContext.shared.showHelp() }
-                Button("Keyboard Shortcuts") { AppContext.shared.showHelp(topic: .shortcuts) }
-            } header: {
-                Text("Help")
-            }
-
-            Section {
-                Toggle("Launch Ringan at login", isOn: loginBinding)
-                if let loginMessage {
-                    Text(loginMessage).font(.caption).foregroundStyle(.orange)
-                }
-                Toggle("Open the main window when the app starts", isOn: $settings.showWindowAtLaunch)
-            } header: {
-                Text("Startup")
-            } footer: {
-                Text("Turning on “Launch at login” also turns off the main window at startup, so Ringan starts quietly in the background.")
-            }
-
-            UpdatesSection(checksAutomatically: Binding(get: { updates.automaticallyChecks },
-                                                        set: { updates.automaticallyChecks = $0 }),
-                           downloadsAutomatically: Binding(get: { updates.automaticallyDownloads },
-                                                           set: { updates.automaticallyDownloads = $0 }),
-                           currentVersion: UpdateController.currentVersion,
-                           lastCheck: updates.lastCheck,
-                           availableVersion: updates.availableVersion,
-                           canCheck: updates.canCheckForUpdates,
-                           check: { updates.checkForUpdates() })
-
-            Section {
-                Toggle("Show a floating preview while images and videos are processed", isOn: $settings.showFloatingPreview)
-                Button("Try it") { FloatingPreview.shared.demo() }
-            } header: {
-                Text("Floating preview")
-            } footer: {
-                Text("A small card appears in the bottom-right corner of your screen. It says “Optimizing…” while a watched folder or a Finder quick action is working (with a progress bar for videos), then shows how much space was saved. Click it to reveal the file.")
-            }
-
-            Section {
-                Picker("Strength", selection: $settings.quickLevel) {
-                    Text("Balanced").tag(OptimizeLevel.balanced)
-                    Text("Aggressive").tag(OptimizeLevel.aggressive)
-                }
-                .pickerStyle(.segmented)
-            } header: {
-                Text("Finder: Quick compress")
-            } footer: {
-                Text("Used by Services ▸ “Quick compress (Ringan)” in Finder's right-click menu. It runs Smart optimize and saves the result next to the original.")
-            }
-
-            Section {
-                toolRow("jpegoptim", found: ExternalTool.jpegoptim != nil)
-                toolRow("pngquant", found: ExternalTool.pngquant != nil)
-                toolRow("ffmpeg", found: ExternalTool.ffmpeg != nil)
-                toolRow("ffprobe", found: ExternalTool.ffprobe != nil)
-                toolRow("gs (Ghostscript)", found: ExternalTool.gs != nil)
-                toolRow("qpdf", found: ExternalTool.qpdf != nil)
-                LabeledContent("ImageMagick") {
-                    Text(app.versionLine.isEmpty ? (app.problem ?? "Not found") : app.versionLine)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
-                }
-                Button("Choose magick…") { app.chooseExecutable() }
-            } header: {
-                Text("Tools")
-            } footer: {
-                Text("Smart optimize for images uses jpegoptim and pngquant. Video tools use ffmpeg (which includes ffprobe). Install them with:  brew install jpegoptim pngquant ffmpeg")
-            }
-
-            Section {
-                Text("Space saved by image folders: \(formatBytes(watcher.totalSavedBytes))")
-                Text("Space saved by video folders: \(formatBytes(videoWatcher.totalSavedBytes))")
-                Text("Space saved by PDF folders: \(formatBytes(pdfWatcher.totalSavedBytes))")
-            } header: {
-                Text("This session")
+            .confirmationDialog("Reset all action settings?", isPresented: $confirmReset) {
+                Button("Reset to Defaults", role: .destructive) { AppContext.shared.workspace.resetAllSettings() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Target sizes, formats and strengths go back to their defaults.")
             }
         }
         .formStyle(.grouped)
     }
+}
 
-    private var historySummary: String {
-        if history.isEmpty { return "No history yet" }
-        let runs = history.jobs.count
-        return "\(runs) \(runs == 1 ? "run" : "runs") · \(formatBytes(history.totalSavedBytes)) saved across \(history.totalFiles) \(history.totalFiles == 1 ? "file" : "files")"
-    }
+// MARK: - Tools
 
-    private func toolRow(_ name: String, found: Bool) -> some View {
-        Label(found ? "\(name) is installed" : "\(name) is missing",
-              systemImage: found ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-            .foregroundStyle(found ? Color.green : Color.orange)
-    }
+private struct ToolsPane: View {
+    @EnvironmentObject private var app: AppState
 
-    private var loginBinding: Binding<Bool> {
-        Binding(
-            get: { launchAtLogin },
-            set: { newValue in
-                do {
-                    if newValue {
-                        try SMAppService.mainApp.register()
-                        settings.showWindowAtLaunch = false
-                    } else {
-                        try SMAppService.mainApp.unregister()
+    var body: some View {
+        Form {
+            Section {
+                toolRow("jpegoptim", use: "JPEG optimize", found: ExternalTool.jpegoptim != nil)
+                toolRow("pngquant", use: "PNG optimize", found: ExternalTool.pngquant != nil)
+                toolRow("ffmpeg", use: "Video", found: ExternalTool.ffmpeg != nil && ExternalTool.ffprobe != nil)
+                toolRow("Ghostscript", use: "PDF compress", found: ExternalTool.gs != nil)
+                toolRow("qpdf", use: "PDF optimize", found: ExternalTool.qpdf != nil)
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        status(found: !app.versionLine.isEmpty)
+                        Button("Choose…") { app.chooseExecutable() }
                     }
-                    loginMessage = nil
-                } catch {
-                    loginMessage = error.localizedDescription
+                } label: {
+                    Text("ImageMagick")
+                    Text(imageMagickDetail)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(app.versionLine)
                 }
-                let status = SMAppService.mainApp.status
-                launchAtLogin = status == .enabled
-                if status == .requiresApproval {
-                    loginMessage = "Approve Ringan in System Settings ▸ General ▸ Login Items."
+            } header: {
+                Text("Command-Line Tools")
+            } footer: {
+                HStack {
+                    Text("Installed with Homebrew.")
+                    Spacer()
+                    Button("Set Up Tools…") { AppContext.shared.showToolSetup() }
+                        .controlSize(.small)
                 }
-            })
+            }
+
+            BackgroundModelSections()
+        }
+        .formStyle(.grouped)
+    }
+
+    /// "Image actions · 7.1.2-34" rather than the whole `magick -version` line.
+    private var imageMagickDetail: String {
+        if app.versionLine.isEmpty { return app.problem ?? "Image actions" }
+        let words = app.versionLine.split(separator: " ")
+        if let index = words.firstIndex(of: "ImageMagick"), index + 1 < words.count {
+            return "Image actions · \(words[index + 1])"
+        }
+        return "Image actions"
+    }
+
+    private func toolRow(_ name: String, use: String, found: Bool) -> some View {
+        LabeledContent {
+            status(found: found)
+        } label: {
+            Text(name)
+            Text(use)
+        }
+    }
+
+    @ViewBuilder
+    private func status(found: Bool) -> some View {
+        if found {
+            Text("Installed")
+                .foregroundStyle(.secondary)
+        } else {
+            Label("Missing", systemImage: "exclamationmark.triangle.fill")
+                .symbolRenderingMode(.multicolor)
+                .foregroundStyle(.secondary)
+        }
     }
 }
+
+// MARK: - Previews
+
+#if DEBUG
+private struct SettingsPreviewHost: View {
+    let pane: SettingsPane
+
+    var body: some View {
+        let context = AppContext.shared
+        SettingsPaneView(pane: pane)
+            .environmentObject(context.appState)
+            .environmentObject(context.settings)
+            .environmentObject(context.ruleStore)
+            .environmentObject(context.watcher)
+            .environmentObject(context.videoRuleStore)
+            .environmentObject(context.videoWatcher)
+            .environmentObject(context.pdfRuleStore)
+            .environmentObject(context.pdfWatcher)
+            .environmentObject(context.backgroundModel)
+            .environmentObject(context.history)
+            .environmentObject(context.updates)
+    }
+}
+
+#Preview("General") { SettingsPreviewHost(pane: .general) }
+#Preview("Watched Folders") { SettingsPreviewHost(pane: .folders) }
+#Preview("Actions") { SettingsPreviewHost(pane: .actions) }
+#Preview("Tools") { SettingsPreviewHost(pane: .tools) }
+#Preview("General · Dark") { SettingsPreviewHost(pane: .general).preferredColorScheme(.dark) }
+#endif

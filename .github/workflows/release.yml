@@ -37,7 +37,7 @@ jobs:
       TAG: ${{ github.ref_name }}
       FEED_REPO_URL: https://github.com/${{ github.repository }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 

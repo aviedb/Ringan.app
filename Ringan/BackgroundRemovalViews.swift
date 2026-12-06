@@ -664,9 +664,10 @@ struct BackgroundModelCard: View {
     }
 }
 
-// MARK: - Settings ▸ Models
+// MARK: - Settings ▸ Tools
 
-struct BackgroundModelSettingsTab: View {
+/// The Remove background model's sections in Settings ▸ Tools. Place inside a grouped `Form`.
+struct BackgroundModelSections: View {
     @EnvironmentObject private var model: BackgroundModelStore
     @State private var confirmRemove = false
 
@@ -677,11 +678,11 @@ struct BackgroundModelSettingsTab: View {
 
     private var statusColor: Color {
         if model.step != nil { return .secondary }
-        return model.isInstalled ? .green : .secondary
+        return .secondary
     }
 
     var body: some View {
-        Form {
+        Group {
             Section {
                 LabeledContent("Model") {
                     Text("withoutBG Open Weights")
@@ -726,9 +727,9 @@ struct BackgroundModelSettingsTab: View {
                         .textSelection(.enabled)
                 }
             } header: {
-                Text("Remove background")
+                Text("Remove Background Model")
             } footer: {
-                Text("This tool is an optional download (\(formatBytes(ModelManifest.builtIn.sizeBytes))), so Ringan stays small until you need it. It is the only thing Ringan ever downloads. After that, background removal works offline. It is stored in ~/Library/Application Support/Ringan/Models. Using it also builds up a cache, because macOS keeps prepared copies of the model. Clearing the cache is safe: the model stays installed, and the next background removal is just slower while your Mac prepares the model again.")
+                Text("An optional \(formatBytes(ModelManifest.builtIn.sizeBytes)) download, and the only thing Ringan ever downloads. After that it works offline. Clearing the cache is safe: the next removal is just slower while macOS prepares the model again.")
             }
 
             Section {
@@ -742,12 +743,11 @@ struct BackgroundModelSettingsTab: View {
                     Button("Open the license notices that came with the model") { model.openLicenses() }
                 }
             } header: {
-                Text("About the model")
+                Text("About the Model")
             } footer: {
                 Text("Built with DINOv3. The model was developed by withoutBG using components from Meta DINOv3, Depth Anything V2 and IS-Net. The full notices are included in the download.")
             }
         }
-        .formStyle(.grouped)
         .onAppear { model.refresh() }
         .confirmationDialog("Remove the Remove background model?",
                             isPresented: $confirmRemove,
