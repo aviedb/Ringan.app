@@ -3,6 +3,20 @@
     <channel>
         <title>Ringan</title>
         <item>
+            <title>1.1.0</title>
+            <pubDate>Sun, 06 Dec 2026 08:04:03 +0000</pubDate>
+            <sparkle:version>4</sparkle:version>
+            <sparkle:shortVersionString>1.1.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[Revamp settings page
+
+- Modernize how the settings page look
+- Split few items from General for more breathing room
+
+]]></description>
+            <enclosure url="https://github.com/aviedb/Ringan.app/releases/download/v1.1.0/Ringan-1.1.0.zip" length="9035444" type="application/octet-stream" sparkle:edSignature="QyMgNFb+A12mWt8bcceUOet44r6tz1CZxqkfREvlx82qPTHGm4PJNXndhsHWOzXbsu0+Zh37SmGEkOsi2tYyDg=="/>
+        </item>
+        <item>
             <title>1.0.0</title>
             <pubDate>Sun, 06 Dec 2026 06:57:34 +0000</pubDate>
             <sparkle:version>3</sparkle:version>
