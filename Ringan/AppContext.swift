@@ -64,7 +64,13 @@ final class AppContext {
     let pdfRuleStore = PDFRuleStore()
     /// The optional Remove background model: its download, install and removal.
     let backgroundModel = BackgroundModelStore()
-    lazy var workspace = Workspace(app: appState)
+    /// Finished runs and the bytes they saved, shown in the empty main window.
+    let history = JobHistory()
+    lazy var workspace: Workspace = {
+        let workspace = Workspace(app: appState)
+        workspace.history = history
+        return workspace
+    }()
     lazy var watcher = WatchManager(app: appState, store: ruleStore, settings: settings)
     /// Video folders have their own list and their own queue. "Pause folder watching" pauses both image and video watching.
     lazy var videoWatcher: VideoWatchManager = {
@@ -246,6 +252,7 @@ final class AppContext {
                 .environmentObject(appState)
                 .environmentObject(workspace)
                 .environmentObject(backgroundModel)
+                .environmentObject(history)
             mainWindow = makeWindow(title: "Ringan",
                                     size: NSSize(width: 1180, height: 760),
                                     minSize: NSSize(width: 480, height: 420),
@@ -277,6 +284,7 @@ final class AppContext {
                 .environmentObject(pdfRuleStore)
                 .environmentObject(pdfWatcher)
                 .environmentObject(backgroundModel)
+                .environmentObject(history)
             settingsWindow = makeWindow(title: "Ringan Settings",
                                         size: NSSize(width: 780, height: 540),
                                         minSize: NSSize(width: 620, height: 440),

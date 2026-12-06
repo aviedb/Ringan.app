@@ -47,10 +47,19 @@ struct RootView: View {
         }
         .overlay(alignment: .bottom) {
             // Sits just above the bottom bar.
-            if let toast = workspace.toast {
+            if let toast = workspace.toast, !workspace.items.isEmpty {
                 ToastView(toast: toast) { workspace.toast = nil }
-                    .padding(.bottom, workspace.items.isEmpty ? 28 : 84)
+                    .padding(.bottom, 84)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .allowsHitTesting(toast.action != nil)
+            }
+        }
+        .overlay(alignment: .top) {
+            // In the empty window the bottom holds the recent runs, so the toast shows at the top instead.
+            if let toast = workspace.toast, workspace.items.isEmpty {
+                ToastView(toast: toast) { workspace.toast = nil }
+                    .padding(.top, 16)
+                    .transition(.move(edge: .top).combined(with: .opacity))
                     .allowsHitTesting(toast.action != nil)
             }
         }
@@ -122,13 +131,16 @@ struct RootView: View {
         // menu, which changed the free space enough to bring it back, and the toolbar flickered between the two.
         ToolbarItem(placement: .primaryAction) {
             ControlGroup {
-                Button {
-                    workspace.requestAddFiles()
-                } label: {
-                    Label("Add Files", systemImage: "plus")
+                // The empty window has its own Choose Files… button, so the toolbar keeps just the menu there.
+                if !workspace.items.isEmpty {
+                    Button {
+                        workspace.requestAddFiles()
+                    } label: {
+                        Label("Add Files", systemImage: "plus")
+                    }
+                    .disabled(workspace.isRunning)
+                    .help("Add files (⌘O)")
                 }
-                .disabled(workspace.isRunning)
-                .help("Add files (⌘O)")
 
                 Menu {
                     Button {
@@ -212,132 +224,35 @@ struct RootView: View {
     }
 }
 
-// MARK: - Empty state: the drop zone
+// MARK: - Empty state
 
+/// Feeds the empty window (HomeView) with the real history, watched folders and notice.
 private struct DropZoneView: View {
     let isTargeted: Bool
     let choose: () -> Void
     @EnvironmentObject private var workspace: Workspace
+    @EnvironmentObject private var history: JobHistory
+    @ObservedObject private var imageRules = AppContext.shared.ruleStore
+    @ObservedObject private var videoRules = AppContext.shared.videoRuleStore
+    @ObservedObject private var pdfRules = AppContext.shared.pdfRuleStore
+    @ObservedObject private var watcher = AppContext.shared.watcher
 
-    var body: some View {
-        VStack(spacing: 26) {
-            FileKindIcons(lifted: isTargeted)
-
-            VStack(spacing: 8) {
-                Text("Drop images, videos or PDFs")
-                    .font(.system(size: 26, weight: .bold))
-                    .multilineTextAlignment(.center)
-                Text("Or a whole folder. Everything runs on your Mac, so nothing is uploaded.")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-
-            HStack(spacing: 10) {
-                Button {
-                    choose()
-                } label: {
-                    Text("Choose Files…").frame(minWidth: 110)
-                }
-                .primaryButtonStyle()
-                .help("⌘O")
-                Button {
-                    workspace.pasteFromClipboard()
-                } label: {
-                    Label("Paste", systemImage: "doc.on.clipboard")
-                }
-                .help("Add the pictures or files on the clipboard (⌘V)")
-            }
-            .controlSize(.large)
-
-            if let notice = workspace.notice {
-                Label(notice, systemImage: "exclamationmark.circle")
-                    .font(.callout)
-                    .foregroundStyle(.orange)
-                    .multilineTextAlignment(.center)
-            }
-
-            VStack(spacing: 8) {
-                FormatRow(title: "Images", formats: ["JPG", "PNG", "HEIC", "WebP", "TIFF", "BMP"])
-                FormatRow(title: "Videos", formats: ["MP4", "MOV", "MKV", "WebM", "AVI", "and more"])
-                FormatRow(title: "Documents", formats: ["PDF"])
-            }
-            .padding(.top, 4)
-
-            HStack(spacing: 18) {
-                Button("What can Ringan do?") { AppContext.shared.showHelp() }
-                Button("Watch folders automatically…") { AppContext.shared.showSettings() }
-            }
-            .buttonStyle(.link)
-            .font(.callout)
-        }
-        .padding(.horizontal, 48)
-        .padding(.vertical, 40)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(CanvasBackground())
-        .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(Color.accentColor.opacity(isTargeted ? 0.9 : 0), lineWidth: 2.5)
-                .background(Color.accentColor.opacity(isTargeted ? 0.07 : 0),
-                            in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .padding(16)
-                .allowsHitTesting(false)
-        }
-        .animation(.easeOut(duration: 0.15), value: isTargeted)
-    }
-}
-
-/// Three tilted cards standing for the kinds of files Ringan takes. They lift when files are dragged over.
-private struct FileKindIcons: View {
-    let lifted: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        ZStack {
-            card("film", colors: [.purple, .pink])
-                .rotationEffect(.degrees(lifted ? -16 : -11))
-                .offset(x: lifted ? -58 : -46, y: 6)
-            card("doc.richtext", colors: [.orange, .yellow])
-                .rotationEffect(.degrees(lifted ? 16 : 11))
-                .offset(x: lifted ? 58 : 46, y: 6)
-            card("photo", colors: [.blue, .cyan])
-                .offset(y: lifted ? -8 : 0)
-        }
-        .frame(height: 96)
-        .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.75), value: lifted)
-        .accessibilityHidden(true)
+    private var watchedFolders: Int {
+        imageRules.rules.filter(\.enabled).count
+            + videoRules.rules.filter(\.enabled).count
+            + pdfRules.rules.filter(\.enabled).count
     }
 
-    private func card(_ symbol: String, colors: [Color]) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: 30, weight: .medium))
-            .foregroundStyle(.white)
-            .frame(width: 72, height: 72)
-            .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing),
-                        in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .shadow(color: colors[0].opacity(0.35), radius: 10, x: 0, y: 5)
-    }
-}
-
-private struct FormatRow: View {
-    let title: String
-    let formats: [String]
-
     var body: some View {
-        HStack(spacing: 6) {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 74, alignment: .trailing)
-            ForEach(formats, id: \.self) { format in
-                Text(format)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(Color.primary.opacity(0.06), in: Capsule())
-            }
-        }
+        // With history turned off in Settings, the window shows none of it.
+        HomeView(isTargeted: isTargeted,
+                 jobs: history.isEnabled ? history.jobs : [],
+                 totalSavedBytes: history.isEnabled ? history.totalSavedBytes : 0,
+                 totalFiles: history.isEnabled ? history.totalFiles : 0,
+                 watchedFolders: watchedFolders,
+                 watchingPaused: watcher.isPaused,
+                 notice: workspace.notice,
+                 choose: choose)
     }
 }
 

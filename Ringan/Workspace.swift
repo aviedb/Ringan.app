@@ -75,6 +75,8 @@ final class Workspace: ObservableObject {
     /// The small "Copied to clipboard" / "Saved to …" message.
     @Published var toast: Toast?
     @Published var notice: String?
+    /// Where finished runs are recorded for the empty window. Set by AppContext.
+    var history: JobHistory?
     /// True for a couple of seconds after the first Esc, while a second Esc will clear the files.
     @Published private(set) var escConfirmPending = false
     private var escConfirmTask: Task<Void, Never>?
@@ -1505,9 +1507,33 @@ final class Workspace: ObservableObject {
     private func endBatch() {
         batch = nil
         cancelRequested = false
+        recordFinishedRun()
         if NSApp.isActive == false, let summary = runSummary, summary.done + summary.failed > 0 {
             NSApp.requestUserAttention(.informationalRequest)
         }
+    }
+
+    /// Adds the run that just ended to the history the empty window shows. Only files that finished count.
+    private func recordFinishedRun() {
+        guard let history, let action = currentActionSummary else { return }
+        var urls: [URL] = []
+        var inBytes: Int64 = 0
+        var outBytes: Int64 = 0
+        for item in items where item.kind == activeKind {
+            guard case .done(_, let itemIn, let itemOut, _) = item.status else { continue }
+            // A result the user kept editing lives in a temporary folder; name it after where it came from.
+            urls.append(item.originalFolder.map { $0.appendingPathComponent(item.name) } ?? item.url)
+            inBytes += itemIn
+            outBytes += itemOut
+        }
+        guard !urls.isEmpty else { return }
+        history.record(JobRecord(name: JobHistory.jobName(for: urls),
+                                 fileCount: urls.count,
+                                 kind: activeKind.rawValue,
+                                 actionTitle: action.title,
+                                 actionSymbol: action.symbol,
+                                 inBytes: inBytes,
+                                 outBytes: outBytes))
     }
 
     private var pdfProcessorSettings: PDFProcessorSettings {

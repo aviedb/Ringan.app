@@ -459,8 +459,10 @@ private struct GeneralTab: View {
     @EnvironmentObject private var watcher: WatchManager
     @EnvironmentObject private var videoWatcher: VideoWatchManager
     @EnvironmentObject private var pdfWatcher: PDFWatchManager
+    @EnvironmentObject private var history: JobHistory
     @AppStorage("showMenuBarIcon") private var showMenuBarIcon = true
 
+    @State private var confirmClearHistory = false
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginMessage: String?
 
@@ -491,6 +493,24 @@ private struct GeneralTab: View {
                 Text("Files")
             } footer: {
                 Text("Esc clears the files in the main window. When this is on, the first Esc shows a reminder and a second Esc within a few seconds clears them. When off, one Esc clears them right away. Either way, ⌘Z brings them back.")
+            }
+
+            Section {
+                Toggle("Keep a history of finished runs", isOn: $history.isEnabled)
+                LabeledContent(historySummary) {
+                    Button("Clear History…") { confirmClearHistory = true }
+                        .disabled(history.isEmpty)
+                }
+            } header: {
+                Text("History")
+            } footer: {
+                Text("The main window shows your last runs and the total space saved. Only file names and sizes are kept, on this Mac. Turning history off stops recording and hides it, without deleting it.")
+            }
+            .confirmationDialog("Clear history?", isPresented: $confirmClearHistory) {
+                Button("Clear History", role: .destructive) { history.clear() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This removes \(history.jobs.count) recent \(history.jobs.count == 1 ? "run" : "runs") and resets the \(formatBytes(history.totalSavedBytes)) saved total. It can't be undone. Your files aren't touched.")
             }
 
             Section {
@@ -574,6 +594,12 @@ private struct GeneralTab: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var historySummary: String {
+        if history.isEmpty { return "No history yet" }
+        let runs = history.jobs.count
+        return "\(runs) \(runs == 1 ? "run" : "runs") · \(formatBytes(history.totalSavedBytes)) saved across \(history.totalFiles) \(history.totalFiles == 1 ? "file" : "files")"
     }
 
     private func toolRow(_ name: String, found: Bool) -> some View {
