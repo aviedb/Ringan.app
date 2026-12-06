@@ -3,6 +3,20 @@
     <channel>
         <title>Ringan</title>
         <item>
+            <title>1.0.0-beta.2</title>
+            <pubDate>Sun, 06 Dec 2026 06:25:18 +0000</pubDate>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>2</sparkle:version>
+            <sparkle:shortVersionString>1.0.0-beta.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[Second beta, to test updating from inside the app.
+
+- No changes to the app itself
+
+]]></description>
+            <enclosure url="https://github.com/aviedb/Ringan.app/releases/download/v1.0.0-beta.2/Ringan-1.0.0-beta.2.zip" length="9006143" type="application/octet-stream" sparkle:edSignature="T5MVmPcrch90Ygvna1uDpLg8ZjGJAPrXGAz0yIuJ6/2Ed58H77jr1jlyKb8RZyp4d+kQA/bJ84rDu/FZwOiWAA=="/>
+        </item>
+        <item>
             <title>1.0.0-beta.1</title>
             <pubDate>Sun, 06 Dec 2026 06:19:00 +0000</pubDate>
             <sparkle:channel>beta</sparkle:channel>
