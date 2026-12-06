@@ -1,0 +1,8 @@
+// Ringan's version, in one place. The release pipeline overrides both values from the git tag
+// (for example v1.2.0) and its run number, so they only need editing by hand for local builds.
+
+// What people see in About and in update prompts: MAJOR.MINOR.PATCH.
+MARKETING_VERSION = 1.0.0
+
+// Must go up with every release: Sparkle compares this number, not the version above.
+CURRENT_PROJECT_VERSION = 1

@@ -7,13 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		B2CAFFC9308E4496009214B8 /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = B2CAFFC3308E4496009214B8 /* README.md */; };
-		B2CAFFDC308E488E009214B8 /* .gitignore in Resources */ = {isa = PBXBuildFile; fileRef = B2CAFFDB308E4888009214B8 /* .gitignore */; };
 		B2CAFFE2308E4DAE009214B8 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = B2CAFFE1308E4DAA009214B8 /* LICENSE */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		000000000000000000000120 /* Ringan.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Ringan.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		0000000000000000000000C1 /* Version.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Version.xcconfig; path = Config/Version.xcconfig; sourceTree = "<group>"; };
 		B28E37C43094A579009254F8 /* Ringan-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Ringan-Info.plist"; sourceTree = "<group>"; };
 		B2CAFFC3308E4496009214B8 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		B2CAFFDB308E4888009214B8 /* .gitignore */ = {isa = PBXFileReference; lastKnownFileType = text; path = .gitignore; sourceTree = "<group>"; };
@@ -51,6 +50,7 @@
 				B2CAFFC3308E4496009214B8 /* README.md */,
 				000000000000000000000010 /* Ringan */,
 				B28E37C43094A579009254F8 /* Ringan-Info.plist */,
+				0000000000000000000000C1 /* Version.xcconfig */,
 				000000000000000000000020 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -78,7 +78,6 @@
 			);
 			fileSystemSynchronizedGroups = (
 				000000000000000000000010 /* Ringan */,
-				B2CAFFD6308E4777009214B8 /* docs */,
 			);
 			name = Ringan;
 			productName = Ringan;
@@ -125,8 +124,6 @@
 			isa = PBXResourcesBuildPhase;
 			files = (
 				B2CAFFE2308E4DAE009214B8 /* LICENSE in Resources */,
-				B2CAFFC9308E4496009214B8 /* README.md in Resources */,
-				B2CAFFDC308E488E009214B8 /* .gitignore in Resources */,
 			);
 		};
 /* End PBXResourcesBuildPhase section */
@@ -274,12 +271,12 @@
 		};
 		000000000000000111000000 /* Debug configuration for PBXNativeTarget "Ringan" */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 0000000000000000000000C1 /* Version.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -297,7 +294,6 @@
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
-				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "love.avied-tias.ringan";
 				PRODUCT_NAME = Ringan;
 				REGISTER_APP_GROUPS = YES;
@@ -316,12 +312,12 @@
 		};
 		000000000000000112000000 /* Release configuration for PBXNativeTarget "Ringan" */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 0000000000000000000000C1 /* Version.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -339,7 +335,6 @@
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
-				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "love.avied-tias.ringan";
 				PRODUCT_NAME = Ringan;
 				REGISTER_APP_GROUPS = YES;
