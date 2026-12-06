@@ -2,7 +2,7 @@
 
 **Drop files in, get lighter files out.** A free, offline media app for macOS.
 
-> **Ringan** (REE-ngahn) is Indonesian for *light*: light on your disk, light on your Mac, and light work for you. Formerly MagickUI.
+> **Ringan** (REE-ngahn) is Indonesian for *light*: light on your disk, light on your Mac, and light work for you.
 
 Drop in images, videos or PDFs, pick an action, then copy or save the result. Everything runs on your Mac and works in batch. Ringan can also live in your menu bar and optimize new files as they land in folders you choose.
 
@@ -83,26 +83,41 @@ Uses the [withoutBG Open Weights](https://withoutbg.com/open-weights-model) mode
 - **Result:** always a PNG, saved as `name_nobg.png`, with a preview on a transparency grid. Copying it keeps the transparency.
 - **Manage it** in **Settings ▸ Models**: size, download again, show in Finder, remove. Using it builds up a cache that is safe to delete with **Clear cache**.
 
-## Requirements and install
+## Install
 
-You need macOS 15 or later, [Homebrew](https://brew.sh) and Xcode. There is no prebuilt release yet, so you build the app yourself. Remove background also needs about 1.5 GB of free space while it installs.
+You need macOS 15 or later, on Apple silicon or Intel.
+
+1. Download **Ringan-x.y.z.zip** from the [latest release](https://github.com/aviedb/Ringan.app/releases/latest), and double-click it.
+2. Drag **Ringan** into **Applications**, and open it from there.
+3. **The first time only,** macOS says it can't verify Ringan. That's because Ringan isn't notarized by Apple, which needs a paid developer account. Click **Done**, open **System Settings ▸ Privacy & Security**, scroll down to the message about Ringan and click **Open Anyway**, then confirm. (Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/Ringan.app`.)
+4. Ringan uses free command-line tools for the actual work. If any are missing, a setup window shows what each kind of file needs and the command that installs it with [Homebrew](https://brew.sh), including Homebrew itself. It checks as you go and ticks each one off. Open it again any time with **Help ▸ Set Up Tools…**. To install everything at once:
+
+   ```bash
+   brew install imagemagick jpegoptim pngquant ffmpeg ghostscript qpdf
+   ```
+
+Remove background also needs about 1.5 GB of free space while its model installs.
+
+### Updates
+
+Ringan checks for a new version once a day. When there is one, the menu bar panel shows **Ringan x.y.z is available**, with no window popping up, and **Update…** installs it. You can also use **Ringan ▸ Check for Updates…**. Updates wait until nothing is running, so a batch or a watched folder is never cut off. **Settings ▸ General ▸ Updates** turns checking off, or lets updates download and install by themselves.
+
+The update check and the optional Remove background download are the only times Ringan goes online. The check sends only Ringan's version number; your files never leave your Mac.
+
+To try betas, run `defaults write love.avied-tias.ringan betaUpdates -bool YES` and check for updates. (A beta keeps receiving betas by itself.)
+
+### Build it yourself
+
+You need Xcode 27 and the Homebrew tools above.
 
 ```bash
-brew install imagemagick jpegoptim pngquant ffmpeg ghostscript qpdf
 # The folder name at the end keeps Finder from showing the folder as an app
 git clone https://github.com/aviedb/Ringan.app.git Ringan
 cd Ringan
 open Ringan.xcodeproj
 ```
 
-In Xcode, check the project settings:
-
-- **Signing & Capabilities:** choose **Sign to Run Locally**, or select your own team.
-- **App Sandbox:** keep it off, because a sandboxed app cannot run Homebrew's tools.
-- **Destination:** My Mac.
-- **Info.plist File** is `Ringan-Info.plist` and **Generate Info.plist File** is **Yes**. This plist (next to the `.xcodeproj`) makes Ringan a background app and adds the Open With, Dock drop and Services entries. Do not add it to the target's files.
-
-Press **⌘R** to try it. To install it, choose **Product ▸ Archive**, then in the Organizer right-click the archive ▸ **Show in Finder**, right-click the `.xcarchive` ▸ **Show Package Contents**, and drag the app from `Products/Applications` into **Applications**. Repeat this after code changes, and open the app from Applications once so macOS registers the Finder Services.
+Xcode fetches the one package Ringan uses ([Sparkle](https://sparkle-project.org), for updates) by itself. In the project settings, keep **Signing & Capabilities** on **Sign to Run Locally** (or select your own team), keep **App Sandbox** off (a sandboxed app cannot run Homebrew's tools), and pick **My Mac** as the destination. Press **⌘R** to run it.
 
 ## How to use
 
@@ -152,6 +167,9 @@ Open **Settings** (menu bar icon ▸ **Settings…**, or ⌘,) ▸ **Watched Fol
 
 ## Troubleshooting
 
+- **"Apple could not verify Ringan is free of malware", or "Ringan can't be opened".** Use **Open Anyway** in **System Settings ▸ Privacy & Security**, as in [Install](#install). You only need to do this once; updates install without asking again.
+- **"An error occurred in retrieving update information."** Ringan couldn't reach GitHub. Check your connection and try **Check for Updates…** again later.
+- **Some tools are missing.** Open **Help ▸ Set Up Tools…**: it lists what each kind of file needs and the command to install it.
 - **"ImageMagick (magick) wasn't found."** Run `brew install imagemagick`. If it lives somewhere unusual, click **Choose magick…** (usually `/opt/homebrew/bin/magick` on Apple Silicon, `/usr/local/bin/magick` on Intel).
 - **"jpegoptim", "pngquant" or "ffmpeg" isn't installed.** Run `brew install jpegoptim pngquant ffmpeg`. **Settings ▸ General ▸ Tools** shows which one is missing.
 - **"Ghostscript" or "qpdf" isn't installed.** Run `brew install ghostscript qpdf`. PDF to images needs only Ghostscript, and Organize needs only qpdf. The PDF panels have a **Copy command** button for this.
@@ -186,7 +204,23 @@ Open **Settings** (menu bar icon ▸ **Settings…**, or ⌘,) ▸ **Watched Fol
 - [ ] GIF support for images (including animated GIFs)
 - [ ] Switching format when it saves a lot, such as a flat JPEG to PNG
 - [ ] A Finder extension for a top-level right-click menu
-- [ ] A prebuilt, downloadable release
+- [x] A prebuilt, downloadable release, with in-app updates
+
+## Releasing
+
+For maintainers. A release is a tag on `main`; GitHub Actions does the rest ([release.yml](.github/workflows/release.yml)): it builds, signs and zips the app, creates the GitHub release, and adds it to the update feed, so installed copies are offered it within a day.
+
+```bash
+git switch main && git pull
+git tag -a v1.2.0 -m "- Smart optimize is 20% smaller on screenshots
+- Fixed: PDF pages could come out rotated"
+git push origin v1.2.0
+```
+
+- The tag message becomes the release notes. Use plain lines and `- ` bullets: git removes lines starting with `#` from tag messages.
+- Betas are tagged like `v1.2.0-beta.1`. They are marked as pre-releases and only offered to people who opted in.
+- A release can't be taken back from people who already installed it. To fix a bad one, release the next patch version.
+- To build a signed zip on your own Mac: `scripts/build-release.sh 1.2.0`. The signing certificate is made once with `scripts/make-signing-certificate.sh`.
 
 ## Credits and license
 
