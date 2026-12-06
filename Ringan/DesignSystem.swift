@@ -338,14 +338,16 @@ extension CalloutBanner where Actions == EmptyView {
 /// A Terminal command in a monospaced box, with a button that copies it.
 struct CopyableCommand: View {
     let command: String
+    var textStyle: Font.TextStyle = .caption
+    var lineLimit: Int? = 2
     @State private var copied = false
 
     var body: some View {
         HStack(spacing: 6) {
             Text(command)
-                .font(.system(.caption, design: .monospaced))
+                .font(.system(textStyle, design: .monospaced))
                 .textSelection(.enabled)
-                .lineLimit(2)
+                .lineLimit(lineLimit)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button {
                 NSPasteboard.general.clearContents()

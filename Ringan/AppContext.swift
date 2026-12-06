@@ -92,6 +92,7 @@ final class AppContext {
     private var mainWindow: NSWindow?
     private var settingsWindow: NSWindow?
     private var helpWindow: NSWindow?
+    private var toolSetupWindow: NSWindow?
     /// Which topic the Help window shows.
     let help = HelpNavigator()
     private var pasteMonitor: Any?
@@ -165,7 +166,7 @@ final class AppContext {
         // Never leave the app with no way to reach it.
         if mode == .never && !menuBarIconShown { mode = .whileOpen }
 
-        let windows = [mainWindow, settingsWindow, helpWindow]
+        let windows = [mainWindow, settingsWindow, helpWindow, toolSetupWindow]
         let windowOpen = windows.contains { ($0?.isVisible ?? false) || ($0?.isMiniaturized ?? false) } || NSApp.isHidden
 
         let desired: NSApplication.ActivationPolicy
@@ -311,6 +312,45 @@ final class AppContext {
         if let window = helpWindow { present(window) }
     }
 
+    /// The setup wizard: what Ringan needs from Homebrew and how to install it.
+    /// Help ▸ Set Up Tools…, and once on the first launch if a tool is missing.
+    func showToolSetup() {
+        if toolSetupWindow == nil {
+            let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: true)
+            window.title = "Set Up Ringan"
+            window.isReleasedWhenClosed = false
+            window.collectionBehavior.insert(.moveToActiveSpace)
+            window.isRestorable = false
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification,
+                                                   object: window,
+                                                   queue: .main) { [weak self] _ in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                    Task { @MainActor in self?.updateActivationPolicy() }
+                }
+            }
+            toolSetupWindow = window
+        }
+        guard let window = toolSetupWindow else { return }
+        if !window.isVisible {
+            // A fresh wizard each time, so it starts from what is installed now.
+            let hosting = NSHostingController(rootView: ToolSetupView { [weak window] in window?.close() })
+            hosting.sizingOptions = .preferredContentSize
+            window.contentViewController = hosting
+            window.center()
+        }
+        present(window)
+    }
+
+    private static let offeredToolSetupKey = "offeredToolSetup"
+
+    /// On the first launch only: opens the setup wizard if any tool is missing.
+    func offerToolSetupOnFirstLaunch() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: Self.offeredToolSetupKey) else { return }
+        defaults.set(true, forKey: Self.offeredToolSetupKey)
+        if !ToolSetupStatus.detect().isComplete { showToolSetup() }
+    }
+
     /// Silent Finder actions: process right away with no window and save next to the originals.
     /// A floating card shows the progress and the result.
     func runQuick(_ urls: [URL], action: ImageAction) {
@@ -396,6 +436,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if context.settings.showWindowAtLaunch {
             context.showMainWindow()
         }
+        context.offerToolSetupOnFirstLaunch()
     }
 
     /// Finder: right-click ▸ Open With ▸ Ringan, or dropping files on the Dock icon.

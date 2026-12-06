@@ -196,6 +196,8 @@ struct RinganCommands: Commands {
             Button("Ringan Help") { AppContext.shared.showHelp() }
                 .keyboardShortcut("?")
             Button("Keyboard Shortcuts") { AppContext.shared.showHelp(topic: .shortcuts) }
+            Divider()
+            Button("Set Up Tools…") { AppContext.shared.showToolSetup() }
         }
     }
 }

@@ -325,6 +325,8 @@ private struct ToolsPage: View {
         HelpParagraph("Remove background uses an AI model instead. Download it once from the Remove background panel or Settings ▸ Models.")
         HelpParagraph("To install everything at once:")
         CopyableCommand(command: "brew install imagemagick jpegoptim pngquant ffmpeg ghostscript qpdf")
+        Button("Set Up Tools…") { AppContext.shared.showToolSetup() }
+            .help("Step-by-step setup, including Homebrew")
     }
 }
 
