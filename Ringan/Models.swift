@@ -281,6 +281,23 @@ nonisolated struct CropSettings: Codable {
     var swapped = false
     var customWidth: Double = 1
     var customHeight: Double = 1
+    /// Space kept around the content when trimming, as a percent of the content's longer side.
+    var trimPadding: Double = 0
+
+    static let paddingRange: ClosedRange<Double> = 0...20
+
+    init() {}
+
+    // Settings saved by an older version may lack newer keys, so every key is optional when reading.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = CropSettings()
+        kind = try c.decodeIfPresent(CropRatioKind.self, forKey: .kind) ?? d.kind
+        swapped = try c.decodeIfPresent(Bool.self, forKey: .swapped) ?? d.swapped
+        customWidth = try c.decodeIfPresent(Double.self, forKey: .customWidth) ?? d.customWidth
+        customHeight = try c.decodeIfPresent(Double.self, forKey: .customHeight) ?? d.customHeight
+        trimPadding = try c.decodeIfPresent(Double.self, forKey: .trimPadding) ?? d.trimPadding
+    }
 
     /// width / height the crop must keep, or nil for a free crop.
     func ratio(imageSize: CGSize?) -> CGFloat? {
