@@ -1090,6 +1090,10 @@ final class Workspace: ObservableObject {
                 }
                 let bounds = CGRect(origin: .zero, size: size)
                 var rect = content.intersection(bounds)
+                let pad = (max(rect.width, rect.height) * cropSettings.trimPadding / 100).rounded()
+                if pad > 0 {
+                    rect = rect.insetBy(dx: -pad, dy: -pad).intersection(bounds)
+                }
                 if let ratio = cropSettings.ratio(imageSize: size) {
                     rect = CropGeometry.cover(ratio: ratio, around: rect, bounds: bounds)
                 }

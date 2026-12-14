@@ -88,7 +88,7 @@ struct CropPanel: View {
             }
 
             InspectorSection(title: "Trim to content") {
-                InspectorNote("Crops away the plain or transparent border, so the object reaches the edges.",
+                InspectorNote("Crops away the plain or transparent border, so the object reaches the edges. Padding keeps some space around it.",
                               symbol: "viewfinder")
                 HStack {
                     Button {
@@ -104,6 +104,15 @@ struct CropPanel: View {
                     }
                 }
                 .disabled(workspace.isRunning || workspace.isTrimmingCrop || workspace.app.runner == nil)
+
+                LabeledSlider(title: "Padding",
+                              value: Binding(
+                                  get: { workspace.cropSettings.trimPadding },
+                                  set: { workspace.cropSettings.trimPadding = $0 }),
+                              range: CropSettings.paddingRange,
+                              display: workspace.cropSettings.trimPadding == 0 ? "None"
+                                                                               : "\(Int(workspace.cropSettings.trimPadding))%",
+                              low: "Tight", high: "Roomy")
             }
 
             InspectorSection(title: "Selection") {
