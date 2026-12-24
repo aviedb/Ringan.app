@@ -183,10 +183,10 @@ struct CanvasInfoBar: View {
         HStack(spacing: 10) {
             switch item.status {
             case .done(_, let inBytes, let outBytes, let note):
-                Text("\(formatBytes(inBytes)) → \(formatBytes(outBytes))")
+                Text(item.status.sizeText ?? "")
                     .monospacedDigit()
                 SavingsPill(inBytes: inBytes, outBytes: outBytes)
-                if !note.isEmpty {
+                if !note.isEmpty, !item.status.isNewFiles {
                     Text(note).foregroundStyle(.secondary)
                 }
             case .running(let message):
@@ -257,7 +257,7 @@ struct ImageCanvas: View {
         if let item = workspace.selectedItem, item.kind == .image {
             VStack(spacing: 14) {
                 Group {
-                    if let result = resultURL(of: item) {
+                    if let result = resultURL(of: item), !item.status.isNewFiles {
                         BeforeAfterView(before: item.url, after: result)
                     } else {
                         SinglePicture(url: item.url)
@@ -281,6 +281,10 @@ extension ImageCanvas {
     @ViewBuilder
     func statusLine(for item: ImageItem) -> some View {
         switch item.status {
+        case .done where item.status.isNewFiles:
+            Text(hint)
+                .font(.caption)
+                .foregroundStyle(.tertiary)
         case .done:
             Text("Drag across the picture to compare. Double-click to center the divider.")
                 .font(.caption)

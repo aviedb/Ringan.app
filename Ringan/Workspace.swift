@@ -30,6 +30,7 @@ final class Workspace: ObservableObject {
     @Published var resize = ResizeSettings()
     @Published var rotate = RotateSettings()
     @Published var beautify = BeautifySettings()
+    @Published var icons = IconSetSettings()
     @Published var backgroundRemoval = BackgroundRemovalSettings()
     /// The Remove background settings the waiting results were made with. When the settings change after a run,
     /// the results are made again (from the kept mattes, so quickly) before they are copied or saved.
@@ -124,6 +125,7 @@ final class Workspace: ObservableObject {
         remember(\.convert, $convert, key: "convert")
         remember(\.resize, $resize, key: "resize")
         remember(\.beautify, $beautify, key: "beautify")
+        remember(\.icons, $icons, key: "icons")
         remember(\.backgroundRemoval, $backgroundRemoval, key: "removeBackground")
         remember(\.cropSettings, $cropSettings, key: "crop")
         remember(\.videoOptimize, $videoOptimize, key: "videoOptimize")
@@ -173,6 +175,7 @@ final class Workspace: ObservableObject {
         convert = ConvertSettings()
         resize = ResizeSettings()
         beautify = BeautifySettings()
+        icons = IconSetSettings()
         cropSettings = CropSettings()
         videoOptimize = VideoOptimizeSettings()
         videoCompress = VideoCompressSettings()
@@ -406,8 +409,14 @@ final class Workspace: ObservableObject {
     /// or PDF to images with no page picked).
     var hasWorkToDo: Bool {
         if activeKind == .image, action == .rotate { return !rotate.isUnchanged }
+        if activeKind == .image, action == .icons { return !icons.platforms.isEmpty }
         if activeKind == .pdf, pdfAction == .toImages { return pageSelection.totalSelected > 0 }
         return true
+    }
+
+    /// False when the results are folders of new files (icons), which can't go back into the list as one picture.
+    var canContinueWithResults: Bool {
+        !items.contains { $0.kind == activeKind && $0.status.isNewFiles }
     }
 
     /// How many results are finished but not yet copied or saved.
@@ -437,6 +446,7 @@ final class Workspace: ObservableObject {
         settings.resize = resize
         settings.rotate = rotate
         settings.beautify = beautify
+        settings.icons = icons
         settings.removeBackground = backgroundRemoval
         return settings
     }
@@ -572,7 +582,7 @@ final class Workspace: ObservableObject {
     /// Replaces the list with the results, so they can be edited further (for example convert, then crop).
     func continueWithResults() {
         // Unsaved results live in the temporary folder, which replacing the list would delete. Save them first.
-        guard !isRunning, !hasPendingResults else { return }
+        guard !isRunning, !hasPendingResults, canContinueWithResults else { return }
         let collected = MediaFiles.collect(from: resultOutputs)
         if !collected.videos.isEmpty {
             replaceAll(with: collected.videos, kind: .video)
@@ -589,7 +599,7 @@ final class Workspace: ObservableObject {
     /// remove the background, then beautify). The results move out of the run's folder, and Save still puts the
     /// final file next to the original.
     func continueWithPendingResults() {
-        guard !isRunning, hasPendingResults else { return }
+        guard !isRunning, hasPendingResults, canContinueWithResults else { return }
         if cutoutResultsNeedUpdate {
             Task {
                 await updateCutoutResults()
@@ -1336,9 +1346,12 @@ final class Workspace: ObservableObject {
                 try fm.createDirectory(at: destination, withIntermediateDirectories: true)
                 var firstFinal: URL?
                 for file in stagedFiles(in: staged, main: output) {
+                    // A folder has no extension, even when its name has a dot in it ("logo-v1.2_icons").
+                    let isFolder = item.status.isNewFiles
                     let final = OutputNaming.uniqueURL(directory: destination,
-                                                       stem: file.deletingPathExtension().lastPathComponent,
-                                                       ext: file.pathExtension,
+                                                       stem: isFolder ? file.lastPathComponent
+                                                           : file.deletingPathExtension().lastPathComponent,
+                                                       ext: isFolder ? "" : file.pathExtension,
                                                        reserved: &reserved)
                     if keepStaged {
                         try fm.copyItem(at: file, to: final)
@@ -1523,8 +1536,10 @@ final class Workspace: ObservableObject {
         var urls: [URL] = []
         var inBytes: Int64 = 0
         var outBytes: Int64 = 0
+        var notes = Set<String>()
         for item in items where item.kind == activeKind {
-            guard case .done(_, let itemIn, let itemOut, _) = item.status else { continue }
+            guard case .done(_, let itemIn, let itemOut, let note) = item.status else { continue }
+            notes.insert(note)
             // A result the user kept editing lives in a temporary folder; name it after where it came from.
             urls.append(item.originalFolder.map { $0.appendingPathComponent(item.name) } ?? item.url)
             inBytes += itemIn
@@ -1537,7 +1552,8 @@ final class Workspace: ObservableObject {
                                  actionTitle: action.title,
                                  actionSymbol: action.symbol,
                                  inBytes: inBytes,
-                                 outBytes: outBytes))
+                                 outBytes: outBytes,
+                                 made: inBytes == 0 && notes.count == 1 ? notes.first : nil))
     }
 
     private var pdfProcessorSettings: PDFProcessorSettings {
@@ -1570,10 +1586,7 @@ final class Workspace: ObservableObject {
                 continue
             }
             advanceBatch(to: item.name, done: position)
-            items[index].status = .running(action == .compress ? "Finding the best fit…"
-                                           : (action == .optimize ? "Optimizing…"
-                                              : (action == .removeBackground ? "Removing the background…"
-                                                 : (action == .beautify ? "Beautifying…" : "Working…"))))
+            items[index].status = .running(runningTitle(for: action))
             do {
                 // The result waits in a temporary folder until the user copies or saves it.
                 let folder = try stagingFolder(for: item.id, in: runFolder)
@@ -1667,6 +1680,17 @@ final class Workspace: ObservableObject {
         tidyStagingAfterRun()
         isRunning = false
         finishPendingClear()
+    }
+
+    private func runningTitle(for action: ImageAction) -> String {
+        switch action {
+        case .compress: return "Finding the best fit…"
+        case .optimize: return "Optimizing…"
+        case .removeBackground: return "Removing the background…"
+        case .beautify: return "Beautifying…"
+        case .icons: return "Creating icons…"
+        default: return "Working…"
+        }
     }
 
     private func runningTitle(for action: PDFAction) -> String {
@@ -1955,6 +1979,8 @@ struct RunSummary {
     var inBytes: Int64 = 0
     var outBytes: Int64 = 0
     var problems: [Problem] = []
+    /// What each result says about itself, such as "39 files".
+    var notes = Set<String>()
 
     /// Bytes saved (positive) or added (negative).
     var savedBytes: Int64 { inBytes - outBytes }
@@ -1967,8 +1993,9 @@ extension Workspace {
         var any = false
         for item in items where item.kind == activeKind {
             switch item.status {
-            case .done(_, let inBytes, let outBytes, _):
+            case .done(_, let inBytes, let outBytes, let note):
                 summary.done += 1
+                summary.notes.insert(note)
                 summary.inBytes += inBytes
                 summary.outBytes += outBytes
                 any = true
@@ -2001,6 +2028,7 @@ extension Workspace {
         case .image:
             if action == .crop && runCount == 0 { return "Drag on the picture to draw a crop." }
             if action == .rotate && rotate.isUnchanged { return "Rotate or flip the picture first." }
+            if action == .icons && icons.platforms.isEmpty { return "Choose at least one platform." }
         case .video:
             if videoAction == .edit {
                 if editSession.clips.isEmpty { return "No clips left. Reset the edit to start over." }
@@ -2030,7 +2058,8 @@ extension Workspace {
             return
         }
         guard let item = selectedItem else { return }
-        if case .done(let output, _, _, _) = item.status, FileManager.default.fileExists(atPath: output.path) {
+        if case .done(let output, _, _, _) = item.status, !item.status.isNewFiles,
+           FileManager.default.fileExists(atPath: output.path) {
             quickLookURL = output
         } else {
             quickLookURL = item.url

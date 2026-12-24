@@ -38,6 +38,7 @@ There are plenty of online image tools (shout-out to my fav [ihateimg.cv](https:
 | **Remove metadata** | Strips EXIF, GPS and camera data before you share a photo |
 | **Remove background** | Cuts out the subject and saves a transparent PNG with an on-device AI model (an optional download, [see below](#remove-background)) |
 | **Beautify screenshot** | Rounds the corners, adds a soft shadow and sets the picture on a background (transparent, a solid color or a gradient), with a margin you choose. Saved as PNG, so the corners stay see-through |
+| **Create icons** | Makes a folder of icons from one picture, with a live preview: a favicon set for websites (`favicon.ico`, touch and manifest icons, HTML tags), an Xcode `AppIcon.appiconset` for iPhone, iPad and Mac, an `.icns`, and Android launcher icons with a Play Store image |
 
 ### Video
 
@@ -151,7 +152,7 @@ Open **Settings** (menu bar icon ▸ **Settings…**, or ⌘,) ▸ **Watched Fol
 
 - Results are written when you click **Save**. Originals are never overwritten, except by watched folders when you choose that. Pasted pictures save to Downloads unless you pick a folder.
 - Name clashes get a number: `photo 2.jpg`.
-- Images get a suffix by action: `_optimized`, `_compressed`, `_cropped`, `_resized`, `_rotated`, `_clean`, `_nobg`, `_beautified`. Videos get `_optimized`, `_compressed`, `_720p` or `_30fps`, `_trimmed` (one clip, only trimmed) or `_edited`, and `_frame_12-50s`. PDFs get `_optimized`, `_compressed`, and `_merged` or `_organized`, and PDF pages saved as images are named `name_page-001.png` after their real page number. **Convert** keeps the name with a new extension.
+- Images get a suffix by action: `_optimized`, `_compressed`, `_cropped`, `_resized`, `_rotated`, `_clean`, `_nobg`, `_beautified`. **Create icons** saves a folder named `name_icons`. Videos get `_optimized`, `_compressed`, `_720p` or `_30fps`, `_trimmed` (one clip, only trimmed) or `_edited`, and `_frame_12-50s`. PDFs get `_optimized`, `_compressed`, and `_merged` or `_organized`, and PDF pages saved as images are named `name_page-001.png` after their real page number. **Convert** keeps the name with a new extension.
 
 **Supported input:** images in JPG, PNG, HEIC/HEIF, WebP, TIFF and BMP, videos in anything ffmpeg can read (MP4, MOV, MKV, WebM, AVI and more), and PDFs.
 

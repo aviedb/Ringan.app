@@ -13,6 +13,8 @@ struct JobRecord: Codable, Identifiable, Equatable {
     var actionSymbol: String
     var inBytes: Int64
     var outBytes: Int64
+    /// What was made, such as "39 files", when `inBytes` is 0 because there is nothing to compare with.
+    var made: String? = nil
 
     var symbol: String {
         switch kind {
@@ -22,8 +24,9 @@ struct JobRecord: Codable, Identifiable, Equatable {
         }
     }
 
-    /// "48 MB → 6 MB (87% smaller)", or "… (12% larger)" when the result grew.
+    /// "48 MB → 6 MB (87% smaller)", or "… (12% larger)" when the result grew. "39 files, 1.1 MB" for new files.
     var outcome: String {
+        if let made { return fileCount > 1 ? "\(made) each, \(formatBytes(outBytes))" : "\(made), \(formatBytes(outBytes))" }
         let base = "\(formatBytes(inBytes)) → \(formatBytes(outBytes))"
         guard inBytes > 0 else { return base }
         let change = Int((abs(1 - Double(outBytes) / Double(inBytes)) * 100).rounded())
@@ -84,8 +87,11 @@ final class JobHistory: ObservableObject {
         guard isEnabled else { return }
         jobs.insert(job, at: 0)
         if jobs.count > Self.limit { jobs.removeLast(jobs.count - Self.limit) }
-        totalSavedBytes += max(0, job.inBytes - job.outBytes)
-        totalFiles += job.fileCount
+        // New files (icons) have no original to compare with, so they don't belong in "saved across 12 files".
+        if job.made == nil {
+            totalSavedBytes += max(0, job.inBytes - job.outBytes)
+            totalFiles += job.fileCount
+        }
         save()
     }
 

@@ -44,6 +44,7 @@ struct ImageMainPanel: View {
         case .metadata: MetadataPanel()
         case .removeBackground: RemoveBackgroundPanel()
         case .beautify: BeautifyPanel()
+        case .icons: IconSetPanel()
         }
     }
 }

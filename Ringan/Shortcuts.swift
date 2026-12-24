@@ -146,7 +146,7 @@ struct RinganCommands: Commands {
                 .disabled(!workspace.hasPendingResults || workspace.isRunning)
             Button("Continue with Results") { workspace.continueWithPendingResults() }
                 .keyboardShortcut("k", modifiers: [.command, .shift])
-                .disabled(!workspace.hasPendingResults || workspace.isRunning)
+                .disabled(!workspace.hasPendingResults || workspace.isRunning || !workspace.canContinueWithResults)
             Divider()
             Button("Show Results in Finder") { workspace.revealResults() }
                 .disabled(!workspace.hasResults || workspace.hasPendingResults)
@@ -180,15 +180,14 @@ struct RinganCommands: Commands {
                 .disabled(!workspace.isRunning)
             Divider()
             ForEach(Array(workspace.actionTitlesInOrder.enumerated()), id: \.offset) { index, entry in
-                if index < 9 {
-                    Button {
-                        workspace.chooseAction(number: index + 1)
-                    } label: {
-                        Label(entry.title, systemImage: entry.symbol)
-                    }
-                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
-                    .disabled(!workspace.canSwitchAction)
+                // Only the first nine have a shortcut.
+                Button {
+                    workspace.chooseAction(number: index + 1)
+                } label: {
+                    Label(entry.title, systemImage: entry.symbol)
                 }
+                .keyboardShortcut(index < 9 ? KeyboardShortcut(KeyEquivalent(Character("\(index + 1)"))) : nil)
+                .disabled(!workspace.canSwitchAction)
             }
             Divider()
             Button("All Actions") { workspace.showAllActions() }

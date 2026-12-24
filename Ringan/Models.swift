@@ -6,6 +6,8 @@ import AppKit
 nonisolated enum ItemStatus {
     case idle
     case running(String)
+    /// `inBytes` is 0 when the result is something new (a folder of icons) and not a version of the original, so
+    /// comparing their sizes would mean nothing.
     case done(output: URL, inBytes: Int64, outBytes: Int64, note: String)
     case skipped(String)
     case failed(String)
@@ -31,10 +33,25 @@ struct ImageItem: Identifiable {
     var name: String { url.lastPathComponent }
 }
 
+nonisolated extension ItemStatus {
+    /// "48 MB → 6 MB", or "39 files, 1.1 MB" when there is nothing to compare with. nil until it's done.
+    var sizeText: String? {
+        guard case .done(_, let inBytes, let outBytes, let note) = self else { return nil }
+        if inBytes > 0 { return "\(formatBytes(inBytes)) → \(formatBytes(outBytes))" }
+        return note.isEmpty ? formatBytes(outBytes) : "\(note), \(formatBytes(outBytes))"
+    }
+
+    /// The result is a folder of new files, so there is no single picture to look at or edit further.
+    var isNewFiles: Bool {
+        if case .done(_, let inBytes, _, _) = self { return inBytes == 0 }
+        return false
+    }
+}
+
 // MARK: - Actions
 
 nonisolated enum ImageAction: String, CaseIterable, Identifiable {
-    case optimize, compress, convert, crop, resize, rotate, metadata, removeBackground, beautify
+    case optimize, compress, convert, crop, resize, rotate, metadata, removeBackground, beautify, icons
 
     var id: String { rawValue }
 
@@ -49,6 +66,7 @@ nonisolated enum ImageAction: String, CaseIterable, Identifiable {
         case .metadata: return "Remove metadata"
         case .removeBackground: return "Remove background"
         case .beautify: return "Beautify screenshot"
+        case .icons: return "Create icons"
         }
     }
 
@@ -63,6 +81,7 @@ nonisolated enum ImageAction: String, CaseIterable, Identifiable {
         case .metadata: return "Strip EXIF, GPS and camera data before sharing."
         case .removeBackground: return "Cut out the subject and keep a transparent background. Runs on your Mac."
         case .beautify: return "Round the corners, add a soft shadow and set it on a background."
+        case .icons: return "Make a favicon and app icons from one picture."
         }
     }
 
@@ -77,6 +96,7 @@ nonisolated enum ImageAction: String, CaseIterable, Identifiable {
         case .metadata: return "location.slash"
         case .removeBackground: return "person.and.background.dotted"
         case .beautify: return "sparkles.rectangle.stack"
+        case .icons: return "app.dashed"
         }
     }
 
@@ -92,6 +112,7 @@ nonisolated enum ImageAction: String, CaseIterable, Identifiable {
         case .metadata: return "Clean"
         case .removeBackground: return "Remove background from"
         case .beautify: return "Beautify"
+        case .icons: return "Create icons from"
         }
     }
 
@@ -107,6 +128,7 @@ nonisolated enum ImageAction: String, CaseIterable, Identifiable {
         case .metadata: return "_clean"
         case .removeBackground: return "_nobg"
         case .beautify: return "_beautified"
+        case .icons: return "_icons"
         }
     }
 }

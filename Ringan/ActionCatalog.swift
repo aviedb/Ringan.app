@@ -47,7 +47,9 @@ extension ImageAction: WorkspaceAction {
             ActionGroup(title: "Make smaller", tint: GroupTint.smaller, actions: [.optimize, .compress, .resize]),
             ActionGroup(title: "Edit", tint: GroupTint.edit, actions: [.crop, .rotate, .convert]),
             ActionGroup(title: "Enhance", tint: GroupTint.enhance, actions: [.removeBackground, .beautify]),
-            ActionGroup(title: "Privacy", tint: GroupTint.privacy, actions: [.metadata])
+            ActionGroup(title: "Privacy", tint: GroupTint.privacy, actions: [.metadata]),
+            // After Privacy, so the actions before it keep their ⌘1…⌘9.
+            ActionGroup(title: "Export", tint: GroupTint.export, actions: [.icons])
         ]
     }
 }

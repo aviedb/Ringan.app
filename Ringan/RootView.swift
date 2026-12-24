@@ -169,7 +169,7 @@ struct RootView: View {
                             } label: {
                                 Label("Keep Editing Results", systemImage: "arrow.uturn.forward")
                             }
-                            .disabled(workspace.isRunning)
+                            .disabled(workspace.isRunning || !workspace.canContinueWithResults)
                         }
 
                         if !workspace.commandPreview.isEmpty {
@@ -359,7 +359,7 @@ private struct FileRow: View {
     private var subtitle: String {
         switch item.status {
         case .running(let message): return message
-        case .done(_, let inBytes, let outBytes, _): return "\(formatBytes(inBytes)) → \(formatBytes(outBytes))"
+        case .done: return item.status.sizeText ?? ""
         case .skipped(let message), .failed(let message): return message
         case .idle:
             var parts: [String] = []

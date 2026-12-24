@@ -136,6 +136,7 @@ struct RunBar: View {
         case "trim": return "Trimming"
         case "export": return "Exporting"
         case "create": return "Creating"
+        case "create icons from": return "Creating icons"
         case "update": return "Updating"
         default: return "Working"
         }
@@ -170,13 +171,15 @@ struct RunBar: View {
             Button("Discard") { workspace.discardResults() }
                 .controlSize(.large)
                 .help("Throw the results away and go back, for example to change a setting")
-            Button {
-                workspace.continueWithPendingResults()
-            } label: {
-                Label("Continue", systemImage: "arrow.uturn.forward")
+            if workspace.canContinueWithResults {
+                Button {
+                    workspace.continueWithPendingResults()
+                } label: {
+                    Label("Continue", systemImage: "arrow.uturn.forward")
+                }
+                .controlSize(.large)
+                .help("Replace the files with their results, so you can run another action on them (⇧⌘K)")
             }
-            .controlSize(.large)
-            .help("Replace the files with their results, so you can run another action on them (⇧⌘K)")
             Button {
                 workspace.copyResultsToClipboard()
             } label: {
@@ -246,7 +249,12 @@ struct ResultSummaryView: View {
     }
 
     private func detail(_ summary: RunSummary) -> String? {
-        guard summary.done > 0, summary.inBytes > 0 else { return nil }
+        guard summary.done > 0 else { return nil }
+        if summary.inBytes == 0 {
+            // Icons are new files, so there is no saving to show.
+            guard summary.notes.count == 1, let note = summary.notes.first, !note.isEmpty else { return nil }
+            return "\(note)\(summary.done > 1 ? " each" : ""), \(formatBytes(summary.outBytes))"
+        }
         if summary.savedBytes > 0 {
             return "Saves \(formatBytes(summary.savedBytes)) (\(Int((summary.savedFraction * 100).rounded()))% smaller)"
         }
@@ -271,8 +279,10 @@ private struct SavedSummary: View {
                 .foregroundStyle(.green)
                 .font(.callout.weight(.medium))
             Button("Show in Finder") { workspace.revealResults() }
-            Button("Keep editing results") { workspace.continueWithResults() }
-                .help("Replace the list with the saved results, so you can run another action on them")
+            if workspace.canContinueWithResults {
+                Button("Keep editing results") { workspace.continueWithResults() }
+                    .help("Replace the list with the saved results, so you can run another action on them")
+            }
         }
         .controlSize(.small)
     }

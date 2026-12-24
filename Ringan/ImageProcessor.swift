@@ -11,6 +11,7 @@ nonisolated struct ProcessorSettings {
     var rotate = RotateSettings()
     var beautify = BeautifySettings()
     var removeBackground = BackgroundRemovalSettings()
+    var icons = IconSetSettings()
 }
 
 nonisolated struct ImageJob {
@@ -50,8 +51,8 @@ nonisolated struct ImageProcessor {
         let heicNote = isHEIC ? "saved as JPG" : ""
 
         switch action {
-        case .compress, .optimize, .removeBackground, .beautify:
-            throw MagickError(message: "Compress, Smart optimize, Remove background and Beautify don't use a single magick command.")
+        case .compress, .optimize, .removeBackground, .beautify, .icons:
+            throw MagickError(message: "Compress, Smart optimize, Remove background, Beautify and Create icons don't use a single magick command.")
 
         case .convert:
             let s = settings.convert
@@ -160,6 +161,10 @@ nonisolated struct ImageProcessor {
             return try await beautify(job: job, settings: settings.beautify,
                                       outputDirectory: outputDirectory, reserved: &reserved)
         }
+        if action == .icons {
+            return try await createIcons(job: job, settings: settings.icons,
+                                         outputDirectory: outputDirectory, reserved: &reserved)
+        }
 
         let plan = try Self.makePlan(action: action, settings: settings, job: job, writableFormats: writableFormats)
         let stem = OutputNaming.sanitize(job.url.deletingPathExtension().lastPathComponent) + plan.suffix
@@ -215,6 +220,20 @@ nonisolated struct ImageProcessor {
         try png.write(to: output, options: .atomic)
         let note = ImageFiles.normalizedExtension(job.url) == "png" ? "" : "saved as PNG"
         return .done(output: output, inBytes: job.byteSize, outBytes: Int64(png.count), note: note)
+    }
+
+    /// Create icons. The result is a folder, and its `inBytes` is 0 because it isn't a smaller original.
+    private func createIcons(job: ImageJob,
+                             settings: IconSetSettings,
+                             outputDirectory: URL?,
+                             reserved: inout Set<String>) async throws -> ItemStatus {
+        let name = job.url.deletingPathExtension().lastPathComponent
+        let directory = outputDirectory ?? job.url.deletingLastPathComponent()
+        let folder = OutputNaming.uniqueURL(directory: directory,
+                                            stem: OutputNaming.sanitize(name) + ImageAction.icons.suffix,
+                                            ext: "", reserved: &reserved)
+        let bytes = try await IconSetWriter(magick: runner).write(from: job.url, name: name, settings: settings, to: folder)
+        return .done(output: folder, inBytes: 0, outBytes: bytes, note: "\(settings.files.count) files")
     }
 
     private func processCompress(job: ImageJob,

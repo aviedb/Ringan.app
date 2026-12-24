@@ -166,6 +166,17 @@ nonisolated enum ImagePreview {
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
 
+    /// The file's size in pixels with its EXIF orientation applied.
+    static func uprightSize(url: URL) -> CGSize? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        // Orientations 5 to 8 are turned a quarter.
+        let turned = (properties[kCGImagePropertyOrientation] as? Int ?? 1) >= 5
+        return turned ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
+    }
+
     /// The first page of a PDF as a CGImage. ImageIO can't read PDFs, so this uses PDFKit instead.
     static func pdfFirstPage(url: URL, maxPixel: Int) -> CGImage? {
         guard let document = PDFDocument(url: url), let page = document.page(at: 0) else { return nil }

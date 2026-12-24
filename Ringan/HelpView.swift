@@ -43,7 +43,7 @@ enum HelpTopic: String, CaseIterable, Identifiable {
     var keywords: String {
         switch self {
         case .gettingStarted: return "start drop paste add files folder steps how"
-        case .images: return (ImageAction.ordered.map { "\($0.title) \($0.subtitle)" }).joined(separator: " ") + " jpg png heic webp screenshot"
+        case .images: return (ImageAction.ordered.map { "\($0.title) \($0.subtitle)" }).joined(separator: " ") + " jpg png heic webp screenshot favicon ico icns website android iphone xcode"
         case .videos: return (VideoAction.ordered.map { "\($0.title) \($0.subtitle)" }).joined(separator: " ") + " mp4 mov gif"
         case .pdfs: return (PDFAction.ordered.map { "\($0.title) \($0.subtitle)" }).joined(separator: " ") + " merge pages"
         case .results: return "save copy clipboard discard folder downloads before after compare quick look continue"
@@ -148,6 +148,7 @@ private struct HelpPage: View {
         case .convert: return "Save as JPG, PNG, WebP, HEIC, AVIF and more, or type any format your ImageMagick can write. Lossy formats have a quality slider."
         case .removeBackground: return "Cuts out the subject with an AI model that runs on your Mac. Download the model once from the panel; after that it works offline. After a run, fine-tune the result live: soft or crisp edges, shrink or grow the edge, feather, remove stray bits, clean edge colors, high-detail edges, a white, colored or blurred background, and trim to the subject. Switch between Compare, Cutout and Mask under the picture, and zoom with ⌘+ and ⌘−. The model runs once per image, so changing a setting is instant. Results are PNGs."
         case .beautify: return "Puts a screenshot on a background with rounded corners, a shadow and a margin. Choose a solid color or a gradient, or keep it transparent. Sizes follow each picture, so a batch looks consistent."
+        case .icons: return "Makes a folder of ready-to-use icons from a logo or a square picture, for a website, iPhone and iPad, Mac and Android. Tick the platforms you need, then adjust the background color and padding while the preview shows every icon. A logo with a transparent background works best, at 1024 px or more. Website: put the files at the root of your site and paste the lines from html-tags.txt. Apple: replace AppIcon.appiconset in your Xcode asset catalog. Android: delete the old ic_launcher files, then copy the res folder into your app module's src/main."
         case .metadata: return "Removes camera details, GPS location and dates before you share a photo. The photo is turned upright first so it doesn't end up sideways."
         }
     }
@@ -241,7 +242,7 @@ private struct ResultsPage: View {
             ("doc.on.doc", "Copy (⇧⌘C)", "Puts the results on the clipboard. A single image pastes as a picture into chats and documents, and as a file into Finder."),
             ("square.and.arrow.down", "Save (⌘S)", "Moves the results next to the originals, or into the folder picked in “Save to” at the bottom left. Recent folders are remembered there. Pasted pictures are saved to Downloads."),
             ("trash", "Discard", "Throws the results away and goes back to the settings, for example to try another strength."),
-            ("arrow.uturn.forward", "Continue (⇧⌘K)", "Replaces each file in the list with its result, so you can run another action on it, for example remove the background and then beautify. Save still puts the final file next to the original."),
+            ("arrow.uturn.forward", "Continue (⇧⌘K)", "Replaces each file in the list with its result, so you can run another action on it, for example remove the background and then beautify. Save still puts the final file next to the original. Not available for icons, which are a folder of files."),
             ("doc.badge.plus", "Never overwritten", "Results get a suffix such as “_compressed”, and a number if that name is taken, so your originals are never replaced."),
             ("rectangle.split.2x1", "Before and after", "Drag across the picture to compare the original and the result. Double-click to center the divider."),
             ("eye", "Quick Look", "⌘Y, or Space in the file list, opens the selected file (or its result) in Quick Look."),
