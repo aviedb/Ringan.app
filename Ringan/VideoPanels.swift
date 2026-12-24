@@ -20,7 +20,6 @@ struct VideoMainPanel: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
                 ActionStartView<VideoAction>(heading: heading) { workspace.chooseVideo($0) } note: { action in
-                    if workspace.videoCount > 1 && action == .frame { return "Works on the selected video" }
                     if workspace.videoCount > 1 && action == .edit { return "Joins all \(workspace.videoCount) videos" }
                     return nil
                 }
@@ -97,7 +96,7 @@ struct VideoQualityPicker: View {
             }
             .pickerStyle(.radioGroup)
             .labelsHidden()
-            InspectorNote("\(codec.rawValue) CRF \(quality.crf(for: codec)). A lower number keeps more detail and makes a bigger file.")
+            InspectorNote("\(quality.note) (CRF \(quality.crf(for: codec)))")
         }
     }
 }
@@ -112,7 +111,7 @@ struct VideoSpeedPicker: View {
             }
             .pickerStyle(.radioGroup)
             .labelsHidden()
-            InspectorNote("Slower encoding squeezes out a smaller file at the same quality.")
+            InspectorNote("Slower takes longer and makes a smaller file at the same quality.")
         }
     }
 }
@@ -133,8 +132,8 @@ struct VideoOptimizePanel: View {
                 VideoSpeedPicker(speed: $workspace.videoOptimize.speed)
                 Toggle("Remove metadata (location, device and chapters)", isOn: $workspace.videoOptimize.stripMetadata)
                 InspectorDetails(title: "Good to know") {
-                    Text("The resolution never changes. AAC audio is copied untouched, and the result is an MP4.")
-                    Text("If re-encoding wouldn't make a video smaller, it's left alone.")
+                    Text("The resolution never changes. The result is an MP4.")
+                    Text("Videos that wouldn't get smaller are left alone.")
                 }
             }
         }
@@ -187,8 +186,8 @@ struct VideoCompressPanel: View {
                 }
 
                 InspectorDetails {
-                    Text("It works out the bitrate from the video's length and encodes in two passes, so the result is very close to the target, and a little under.")
-                    Text("Videos already under the target are left alone. MB means 1,000,000 bytes.")
+                    Text("The result lands just under the size. A long video loses more quality than a short one.")
+                    Text("Videos already under the size are left alone. 1 MB is 1,000,000 bytes.")
                 }
             }
         }
@@ -214,7 +213,7 @@ struct VideoDownscalePanel: View {
                 VideoActionHeader(action: .downscale)
 
                 InspectorSection(title: "Resolution") {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 60), spacing: 6)], spacing: 6) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 6)], spacing: 6) {
                         ForEach(heights, id: \.0) { entry in
                             ChipButton(label: entry.1,
                                        selected: !workspace.videoDownscale.useCustom && workspace.videoDownscale.height == entry.0) {
@@ -236,7 +235,7 @@ struct VideoDownscalePanel: View {
                             Text("px").foregroundStyle(.secondary)
                         }
                     }
-                    Toggle("Only shrink (never enlarge a smaller video)", isOn: $workspace.videoDownscale.shrinkOnly)
+                    Toggle("Only shrink larger videos", isOn: $workspace.videoDownscale.shrinkOnly)
                 }
 
                 InspectorSection(title: "Frame rate limit") {
@@ -269,17 +268,23 @@ struct VideoConvertPanel: View {
     private var format: VideoFormat { workspace.videoConvert.format }
     private var isCopying: Bool { format.supportsRemux && workspace.videoConvert.remux }
 
+    /// "MP4 (HEVC)" with an H.264 video makes an MP4 with H.264, so say what comes out.
+    private var copyNote: String {
+        let codec = workspace.selectedItem?.video.map { ", so this video stays \($0.codecTitle)" } ?? ""
+        return "Puts the video in the new format without changing it\(codec). If that fails, turn this off."
+    }
+
     private var formatNote: String {
         switch format {
         case .mp4H264: return "Plays everywhere."
-        case .mp4HEVC: return "Smaller, but not every device plays HEVC."
-        case .mov: return "QuickTime container with H.264."
-        case .mkv: return "Holds almost anything."
-        case .webm: return "VP9 video with Opus audio. Good for the web, but slow to encode."
-        case .avi: return "Old-style AVI with MPEG-4 video."
+        case .mp4HEVC: return "Smaller, but some older devices can't play it."
+        case .mov: return "Apple's QuickTime format, with H.264 video."
+        case .mkv: return "Plays in apps like VLC, but not in QuickTime Player."
+        case .webm: return "Made for websites. Slow to make."
+        case .avi: return "An old format. Choose it only when something asks for it."
         case .gif: return "No sound. GIFs get large quickly, so keep them short."
         case .webp: return "Animated WebP is much smaller than GIF."
-        case .mp3, .m4a, .wav, .flac, .opus: return "Extracts the audio track."
+        case .mp3, .m4a, .wav, .flac, .opus: return "Saves only the sound."
         }
     }
 
@@ -290,29 +295,13 @@ struct VideoConvertPanel: View {
             VStack(alignment: .leading, spacing: 20) {
                 VideoActionHeader(action: .convert)
 
-                ForEach([VideoFormat.Group.video, .animated, .audio], id: \.rawValue) { group in
-                    let formats = workspace.availableVideoFormats.filter { $0.group == group }
-                    if !formats.isEmpty {
-                        InspectorSection(title: group.rawValue) {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 6)], spacing: 6) {
-                                ForEach(formats) { candidate in
-                                    ChipButton(label: candidate.title, selected: candidate == format) {
-                                        workspace.videoConvert.format = candidate
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                InspectorNote(formatNote, symbol: "info.circle")
+                VideoFormatMenu(format: $workspace.videoConvert.format, choices: workspace.availableVideoFormats,
+                                note: isCopying ? nil : formatNote)
 
                 if format.supportsRemux {
                     VStack(alignment: .leading, spacing: 4) {
                         Toggle("Copy without re-encoding (instant, no quality loss)", isOn: $workspace.videoConvert.remux)
-                        if isCopying {
-                            InspectorNote("Only changes the container. It can fail if the video or audio codec doesn't fit the new format. Turn this off to re-encode.")
-                        }
+                        if isCopying { InspectorNote(copyNote) }
                     }
                 }
 
@@ -393,90 +382,49 @@ struct VideoFramePanel: View {
             VStack(alignment: .leading, spacing: 20) {
                 VideoActionHeader(action: .frame)
 
-                InspectorSection(title: "Frames") {
-                    Toggle("Export several frames, spaced evenly", isOn: $workspace.frameSettings.evenly)
-                    if workspace.frameSettings.evenly {
-                        Stepper("Number of frames: \(workspace.frameSettings.count)",
-                                value: $workspace.frameSettings.count, in: 2...50)
-                    } else {
-                        InspectorNote("Move the slider under the picture to choose the moment.")
-                    }
-                }
-
-                InspectorSection(title: "Image format") {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 58), spacing: 6)], spacing: 6) {
-                        ForEach(workspace.convertChoices, id: \.self) { ext in
-                            ChipButton(label: ext.uppercased(),
-                                       selected: !workspace.frameFormat.useOther && workspace.frameFormat.target == ext) {
-                                workspace.frameFormat.target = ext
-                                workspace.frameFormat.useOther = false
-                            }
-                        }
-                        ChipButton(label: "Other…", selected: workspace.frameFormat.useOther) {
-                            workspace.frameFormat.useOther = true
-                        }
-                    }
-                    if workspace.frameFormat.useOther {
-                        TextField("Extension, e.g. jp2", text: $workspace.frameFormat.otherExtension)
-                            .textFieldStyle(.roundedBorder)
-                    }
-                }
-
-                if ImageFiles.lossyOutputs.contains(workspace.frameFormat.resolvedExtension) {
-                    LabeledSlider(title: "Quality", value: $workspace.frameFormat.quality, range: 30...100,
-                                  display: "\(Int(workspace.frameFormat.quality))", low: "Smaller file", high: "Best quality")
-                }
-
-                InspectorNote("PNG is lossless. Other formats are made with ImageMagick, so every format from the image tools works.")
-
-                if workspace.videoCount > 1 {
-                    InspectorNote("This exports from the selected video. Pick another video in the list to export from it next.",
-                                  symbol: "info.circle")
-                }
+                frames
+                FormatMenu(title: "Image format", settings: $workspace.frameFormat, choices: workspace.convertChoices)
             }
         }
+    }
+
+    private var frames: some View {
+        let item = workspace.selectedItem.flatMap { $0.kind == .video && $0.video != nil ? $0 : nil }
+        let added = item.flatMap { workspace.addedFrames[$0.id] } ?? []
+        let count = workspace.frameSettings.count
+        return InspectorSection(title: "Frames", trailing: added.isEmpty ? nil : "\(added.count) added") {
+            HStack(spacing: 6) {
+                Button("Add \(count) Evenly Spaced") {
+                    guard let item, let duration = item.video?.duration else { return }
+                    workspace.addFrames((0..<count).map { duration * (Double($0) + 0.5) / Double(count) }, from: item)
+                }
+                .monospacedDigit()
+                Stepper("Number of evenly spaced frames", value: $workspace.frameSettings.count, in: 2...50)
+                    .labelsHidden()
+            }
+            Button("Remove All") { if let item { workspace.removeAllFrames(from: item) } }
+                .disabled(added.isEmpty)
+            // Under the buttons, so they stay where they are when this text changes.
+            InspectorNote(!added.isEmpty ? "Click a frame under the video to go back to it."
+                          : workspace.hasAddedFrames ? "No frames added from this video."
+                          : "Add moments, or export the frame on screen.")
+        }
+        .disabled(workspace.isRunning || item == nil)
     }
 
     @ViewBuilder
     private var canvas: some View {
         if let item = workspace.selectedItem, item.kind == .video, let info = item.video, info.duration > 0 {
-            if workspace.frameSettings.evenly {
-                EvenFramesPreview(item: item, info: info, count: workspace.frameSettings.count)
-                    .padding(24)
-            } else {
-                FrameEditor(item: item, info: info)
-                    .id(item.id)
-                    .padding(24)
-            }
+            FrameEditor(item: item, info: info)
+                .id(item.id)
+                .padding(24)
         } else {
             SelectVideoHint()
         }
     }
 }
 
-/// With "several frames" on: the moments that will be exported, as a contact sheet.
-private struct EvenFramesPreview: View {
-    let item: ImageItem
-    let info: VideoInfo
-    let count: Int
-
-    var body: some View {
-        ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 10)], spacing: 10) {
-                ForEach(0..<count, id: \.self) { index in
-                    let time = info.duration * (Double(index) + 0.5) / Double(count)
-                    VStack(spacing: 4) {
-                        FramePreview(url: item.url, time: time, height: 100)
-                        Text(formatTime(time))
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-        }
-    }
-}
-
+/// The video at one moment, the controls that move it, and the frames that were added so far.
 private struct FrameEditor: View {
     let item: ImageItem
     let info: VideoInfo
@@ -494,27 +442,148 @@ private struct FrameEditor: View {
             FramePreview(url: item.url, time: time, height: nil)
 
             Slider(value: timeBinding, in: 0...max(info.duration - 0.05, 0.1))
+                .accessibilityLabel("Moment")
+                .accessibilityValue(formatTime(time))
 
-            HStack(spacing: 8) {
-                Button("−1 s") { step(-1) }
-                Button("−1 frame") { step(-frameLength) }
-                Button("+1 frame") { step(frameLength) }
-                Button("+1 s") { step(1) }
-                Spacer(minLength: 8)
-                TextField("", value: timeBinding, format: secondsFormat)
-                    .textFieldStyle(.roundedBorder)
-                    .multilineTextAlignment(.trailing)
-                    .frame(width: 80)
-                Text("s of \(formatTime(info.duration))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { steps; Spacer(minLength: 8); position; addButton }
+                VStack(alignment: .leading, spacing: 8) {
+                    steps
+                    HStack(spacing: 8) { position; Spacer(minLength: 8); addButton }
+                }
             }
-            .controlSize(.small)
+
+            FrameStrip(url: item.url, times: workspace.addedFrames[item.id] ?? [],
+                       current: workspace.addedFrame(at: time, in: item),
+                       show: { workspace.setFrameTime($0, for: item) },
+                       remove: { workspace.removeFrame($0, from: item) })
+                .disabled(workspace.isRunning)
         }
+    }
+
+    private var steps: some View {
+        HStack(spacing: 8) {
+            Button("−1 s") { step(-1) }
+            Button("−1 frame") { step(-frameLength) }
+            Button("+1 frame") { step(frameLength) }
+            Button("+1 s") { step(1) }
+        }
+        .controlSize(.small)
+        .fixedSize()
+    }
+
+    private var position: some View {
+        HStack(spacing: 6) {
+            TextField("Moment", value: timeBinding, format: secondsFormat)
+                .textFieldStyle(.roundedBorder)
+                .multilineTextAlignment(.trailing)
+                .controlSize(.small)
+                .frame(width: 60)
+            Text("s of \(formatDuration(info.duration))")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .fixedSize()
+    }
+
+    private var addButton: some View {
+        let isAdded = workspace.addedFrame(at: time, in: item) != nil
+        return Button { workspace.addFrames([time], from: item) } label: { Label("Add Frame", systemImage: "plus") }
+            .disabled(isAdded || workspace.isRunning)
+            .help(isAdded ? "This frame is already added" : "Add this frame to the ones to export")
+            .fixedSize()
     }
 
     private func step(_ delta: Double) {
         workspace.setFrameTime(time + delta, for: item)
+    }
+}
+
+/// The added frames, in the order they appear in the video. It keeps its height when empty, so the video doesn't jump
+/// when the first frame is added.
+private struct FrameStrip: View {
+    let url: URL
+    let times: [Double]
+    /// The added frame that is on screen now.
+    let current: Double?
+    let show: (Double) -> Void
+    let remove: (Double) -> Void
+
+    var body: some View {
+        Group {
+            if times.isEmpty {
+                Text("Frames you add appear here.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+            } else {
+                ScrollView(.horizontal) {
+                    // Lazy, so only the frames in view are read from the video.
+                    LazyHStack(spacing: 8) {
+                        ForEach(times, id: \.self) { time in
+                            FrameCard(url: url, time: time, isCurrent: time == current,
+                                      show: { show(time) }, remove: { remove(time) })
+                        }
+                    }
+                    .padding(2)
+                }
+            }
+        }
+        .frame(height: 82)
+    }
+}
+
+private struct FrameCard: View {
+    let url: URL
+    let time: Double
+    let isCurrent: Bool
+    let show: () -> Void
+    let remove: () -> Void
+    @State private var image: CGImage?
+    @State private var hovering = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        VStack(spacing: 3) {
+            Button(action: show) {
+                ZStack {
+                    Rectangle().fill(Color.black.opacity(0.85))
+                    if let image { Image(decorative: image, scale: 1).resizable().scaledToFit() }
+                }
+                .frame(width: 98, height: 55)
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(isCurrent ? Color.accentColor : Color.primary.opacity(0.12),
+                                            lineWidth: isCurrent ? 2 : 1))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Frame at \(formatTime(time))")
+            .accessibilityAddTraits(isCurrent ? .isSelected : [])
+            .accessibilityAction(named: "Remove", remove)
+            .overlay(alignment: .topTrailing) {
+                if hovering {
+                    Button(action: remove) {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 14))
+                            .foregroundStyle(.white, .black.opacity(0.6))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(3)
+                    .help("Remove this frame")
+                    .accessibilityHidden(true)
+                }
+            }
+            Text(formatTime(time))
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(isCurrent ? .primary : .secondary)
+                .accessibilityHidden(true)
+        }
+        .onHover { hovering = $0 }
+        .contextMenu { Button("Remove", action: remove) }
+        .task(id: time) {
+            guard image == nil, let ffmpeg = ExternalTool.ffmpeg else { return }
+            image = await FrameGrabber.frame(url: url, at: time, maxWidth: 240, ffmpeg: ffmpeg)
+        }
     }
 }
 

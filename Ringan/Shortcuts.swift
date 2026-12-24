@@ -20,23 +20,24 @@ enum ShortcutCatalog {
     static let groups: [Group] = [
         Group(title: "Files", entries: [
             Entry(keys: "⌘O", title: "Add files"),
-            Entry(keys: "⌘V", title: "Paste pictures or files from the clipboard"),
-            Entry(keys: "⌘Y  or  Space", title: "Quick Look the selected file (its result, once there is one)"),
+            Entry(keys: "⌘V", title: "Paste files or images"),
+            Entry(keys: "⌘Y  or  Space", title: "Quick Look the selected file, or its result"),
             Entry(keys: "⌘[  ⌘]", title: "Select the previous or next file"),
             Entry(keys: "↑  ↓", title: "Move through the file list"),
             Entry(keys: "⌫", title: "Remove the selected file from the list"),
             Entry(keys: "⇧⌘⌫", title: "Clear all files"),
-            Entry(keys: "Esc  Esc", title: "Clear all files (press twice, or once if turned off in Settings)"),
-            Entry(keys: "⌘Z", title: "Undo clearing the files")
+            Entry(keys: "Esc  Esc", title: "Clear all files (once is enough if you change it in Settings)"),
+            Entry(keys: "⌘Z", title: "Bring back cleared files, or undo a page change in Organize")
         ]),
         Group(title: "Actions", entries: [
-            Entry(keys: "⌘1 … ⌘9", title: "Switch to an action, in the order shown on the start screen"),
+            Entry(keys: "⌘1 … ⌘9", title: "Switch to an action, in the order they're listed"),
+            Entry(keys: "⇧⌘I", title: "Switch to Create icons"),
             Entry(keys: "⌘0", title: "Show all actions"),
-            Entry(keys: "↩  or  ⌘↩", title: "Run the action"),
+            Entry(keys: "↩  or  ⌘↩", title: "Run the action, or update the results after a change"),
             Entry(keys: "⌘.", title: "Cancel a run (stops after the current file)")
         ]),
         Group(title: "Video Edit", entries: [
-            Entry(keys: "Space", title: "Play or pause the edit (instead of Quick Look; ⌘Y still opens it)"),
+            Entry(keys: "Space", title: "Play or pause (for Quick Look, use ⌘Y)"),
             Entry(keys: "←  →", title: "One frame back or forward (⇧ for one second)"),
             Entry(keys: "I  O", title: "Start or end the clip at the playhead"),
             Entry(keys: "⌘B", title: "Split the clip at the playhead"),
@@ -44,12 +45,15 @@ enum ShortcutCatalog {
         ]),
         Group(title: "Results", entries: [
             Entry(keys: "⌘S  or  ↩", title: "Save the results"),
-            Entry(keys: "⇧⌘C", title: "Copy the results, to paste into another app")
+            Entry(keys: "⇧⌘C", title: "Copy the results, to paste into another app"),
+            Entry(keys: "⇧⌘K", title: "Use the results in another action"),
+            Entry(keys: "⌘+  ⌘−", title: "Zoom in or out (Remove background and PDFs)"),
+            Entry(keys: "Page Up  Page Down", title: "Show the previous or next page of a PDF")
         ]),
         Group(title: "Window", entries: [
             Entry(keys: "⌘,", title: "Settings"),
             Entry(keys: "⌘?", title: "This help"),
-            Entry(keys: "⌘W", title: "Close the window (the file list is cleared)")
+            Entry(keys: "⌘W", title: "Close the window and clear the list (Ringan asks about unsaved results first)")
         ])
     ]
 }
@@ -72,21 +76,22 @@ struct KeyboardShortcutsLayer: View {
             key("[", enabled: hasFiles) { workspace.selectPrevious() }
             key("]", enabled: hasFiles) { workspace.selectNext() }
             key(.delete, [.command, .shift], enabled: hasFiles && idle) { workspace.clearAll(undoable: true) }
-            key("z", enabled: workspace.clearedSnapshot != nil && idle) { workspace.undoClear() }
+            key("z", enabled: workspace.canUndo) { workspace.undo() }
 
             ForEach(1..<10) { number in
                 key(KeyEquivalent(Character("\(number)")), enabled: workspace.canSwitchAction) {
                     workspace.chooseAction(number: number)
                 }
             }
+            key("i", [.command, .shift], enabled: workspace.canSwitchAction && workspace.activeKind == .image) {
+                workspace.choose(.icons)
+            }
             key("0", enabled: workspace.canSwitchAction) { workspace.showAllActions() }
 
-            key(.return, enabled: idle && workspace.hasAction && !workspace.hasPendingResults
-                && workspace.runBlockedReason == nil && workspace.runCount > 0) {
-                Task { await workspace.run() }
-            }
-            key("s", enabled: idle && workspace.hasPendingResults) { workspace.saveResults() }
-            key("c", [.command, .shift], enabled: workspace.hasPendingResults) { workspace.copyResultsToClipboard() }
+            key(.return, enabled: workspace.canRunOrUpdate) { Task { await workspace.runOrUpdate() } }
+            key("s", enabled: workspace.canSaveResults) { workspace.saveResults() }
+            key("c", [.command, .shift], enabled: workspace.canSaveResults) { workspace.copyResultsToClipboard() }
+            key("k", [.command, .shift], enabled: workspace.canUseResults) { workspace.useResults() }
             key("/", [.command, .shift], enabled: true) { AppContext.shared.showHelp() }
         }
         .frame(width: 0, height: 0)
@@ -138,15 +143,15 @@ struct RinganCommands: Commands {
             Divider()
             Button("Save Results") { workspace.saveResults() }
                 .keyboardShortcut("s")
-                .disabled(!workspace.hasPendingResults || workspace.isRunning)
+                .disabled(!workspace.canSaveResults)
             Button("Copy Results") { workspace.copyResultsToClipboard() }
                 .keyboardShortcut("c", modifiers: [.command, .shift])
-                .disabled(!workspace.hasPendingResults)
-            Button("Discard Results") { workspace.discardResults() }
-                .disabled(!workspace.hasPendingResults || workspace.isRunning)
-            Button("Continue with Results") { workspace.continueWithPendingResults() }
+                .disabled(!workspace.canSaveResults)
+            Button("Continue with Results") { workspace.useResults() }
                 .keyboardShortcut("k", modifiers: [.command, .shift])
-                .disabled(!workspace.hasPendingResults || workspace.isRunning || !workspace.canContinueWithResults)
+                .disabled(!workspace.canUseResults)
+            Button("Discard Results") { workspace.discardResults() }
+                .disabled(!workspace.canDiscardResults)
             Divider()
             Button("Show Results in Finder") { workspace.revealResults() }
                 .disabled(!workspace.hasResults || workspace.hasPendingResults)
@@ -161,7 +166,10 @@ struct RinganCommands: Commands {
                 .keyboardShortcut("]")
                 .disabled(workspace.items.isEmpty)
             Divider()
-            Button("Remove Selected File") { workspace.removeSelected() }
+            Button(workspace.joinedResultOnShow == nil ? "Remove Selected File"
+                   : workspace.hasPendingResults ? "Discard Selected Result" : "Remove Selected Result") {
+                workspace.removeSelected()
+            }
                 .disabled(workspace.selectedItem == nil || workspace.isRunning)
             Button("Clear All Files") { workspace.clearAll(undoable: true) }
                 .keyboardShortcut(.delete, modifiers: [.command, .shift])
@@ -171,22 +179,22 @@ struct RinganCommands: Commands {
         }
 
         CommandMenu("Action") {
-            Button("Run") { Task { await workspace.run() } }
+            Button(workspace.needsUpdateBeforeSaving ? "Update Results" : "Run") { Task { await workspace.runOrUpdate() } }
                 .keyboardShortcut(.return)
-                .disabled(workspace.isRunning || !workspace.hasAction || workspace.hasPendingResults
-                          || workspace.runBlockedReason != nil || workspace.runCount == 0)
+                .disabled(!workspace.canRunOrUpdate)
             Button("Cancel") { workspace.cancel() }
                 .keyboardShortcut(".")
                 .disabled(!workspace.isRunning)
             Divider()
             ForEach(Array(workspace.actionTitlesInOrder.enumerated()), id: \.offset) { index, entry in
-                // Only the first nine have a shortcut.
                 Button {
                     workspace.chooseAction(number: index + 1)
                 } label: {
                     Label(entry.title, systemImage: entry.symbol)
                 }
-                .keyboardShortcut(index < 9 ? KeyboardShortcut(KeyEquivalent(Character("\(index + 1)"))) : nil)
+                // The tenth is Create icons.
+                .keyboardShortcut(index < 9 ? KeyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
+                                            : KeyboardShortcut("i", modifiers: [.command, .shift]))
                 .disabled(!workspace.canSwitchAction)
             }
             Divider()

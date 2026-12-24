@@ -16,8 +16,12 @@ struct VideoEditPanel: View {
     @EnvironmentObject private var workspace: Workspace
 
     var body: some View {
-        ActionLayout {
-            VideoEditCanvas(session: workspace.editSession)
+        ActionLayout(canvasMinHeight: workspace.joinedResultOnShow == nil ? 520 : 0) {
+            if let result = workspace.joinedResultOnShow {
+                JoinedResultCanvas(url: result, kind: .video)
+            } else {
+                VideoEditCanvas(session: workspace.editSession)
+            }
         } inspector: {
             VideoEditInspector(session: workspace.editSession)
         }
@@ -35,9 +39,9 @@ private struct VideoEditCanvas: View {
 
     private var videos: [ImageItem] { workspace.items.filter { $0.kind == .video } }
 
-    /// The exported video, while it's waiting to be saved.
+    /// The exported video, when it was made from one file. A video joined from several has a row of its own in the list.
     private var result: URL? {
-        for item in videos {
+        for item in videos where item.joinedResult == nil {
             if let url = resultURL(of: item), FileManager.default.fileExists(atPath: url.path) { return url }
         }
         return nil
@@ -58,6 +62,7 @@ private struct VideoEditCanvas: View {
         .onAppear {
             controller.onTime = { time in session.playhead = time }
             controller.currentPlayhead = { session.playhead }
+            showSelectedVideo()
             controller.update(clips: session.clips, settings: workspace.videoEdit)
             installKeys()
         }
@@ -70,12 +75,7 @@ private struct VideoEditCanvas: View {
         .onChange(of: result) { showResult = true }
         .onChange(of: workspace.isRunning) { _, running in if running { controller.pause() } }
         // Picking a video in the file list jumps to its first clip…
-        .onChange(of: workspace.selectedID) { _, id in
-            guard let id, session.currentClip?.sourceID != id,
-                  let clip = session.clips.first(where: { $0.sourceID == id }) else { return }
-            session.seek(clip: clip.id, sourceTime: clip.start)
-            seek(session.playhead)
-        }
+        .onChange(of: workspace.selectedID) { if showSelectedVideo() { seek(session.playhead) } }
         // …and the list follows the clip under the playhead.
         .onChange(of: session.currentClip?.sourceID) { _, id in
             if let id, workspace.selectedID != id { workspace.select(id) }
@@ -99,7 +99,7 @@ private struct VideoEditCanvas: View {
                     FramePreview(url: result, time: 0.5, height: nil)
                 }
                 .id(result)
-                Text("This is the exported video. Switch to Edit to keep changing it, then export again.")
+                Text("This is the exported video. Switch to Edit to keep changing it, then click Update Video.")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             } else {
@@ -113,6 +113,7 @@ private struct VideoEditCanvas: View {
                           systemImage: "info.circle")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if controller.mode == .stills {
@@ -125,7 +126,7 @@ private struct VideoEditCanvas: View {
                 if session.clips.isEmpty {
                     VStack(spacing: 8) {
                         Text("No clips left").font(.headline).foregroundStyle(.secondary)
-                        Button("Reset the Edit") { session.reset() }
+                        Button("Start Over") { session.reset() }
                     }
                     .padding(.vertical, 20)
                 } else {
@@ -149,6 +150,15 @@ private struct VideoEditCanvas: View {
     }
 
     // MARK: Playhead
+
+    /// Moves the playhead to the first clip of the video that's selected in the list. False when it's there already.
+    @discardableResult
+    private func showSelectedVideo() -> Bool {
+        guard let id = workspace.selectedID, session.currentClip?.sourceID != id,
+              let clip = session.clips.first(where: { $0.sourceID == id }) else { return false }
+        session.seek(clip: clip.id, sourceTime: clip.start)
+        return true
+    }
 
     private func seek(_ time: Double) {
         controller.pause()
@@ -774,7 +784,15 @@ private struct ClipTimes: View {
     let seek: (Double) -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 18) {
+        // The timeline's title says the whole length too, so that goes first when there's no room.
+        ViewThatFits(in: .horizontal) {
+            times(showsWholeEdit: session.clips.count > 1)
+            times(showsWholeEdit: false)
+        }
+    }
+
+    private func times(showsWholeEdit: Bool) -> some View {
+        HStack(alignment: .top, spacing: showsWholeEdit ? 18 : 12) {
             timeField("Start", value: clip.start) { session.setStart($0, of: clip.id) }
             timeField("End", value: clip.end) { session.setEnd($0, of: clip.id) }
             Spacer(minLength: 0)
@@ -783,12 +801,11 @@ private struct ClipTimes: View {
                 Text(formatTime(clip.length)).font(.title3.weight(.semibold).monospacedDigit())
                 Text("of \(formatTime(clip.sourceDuration))").font(.caption).foregroundStyle(.secondary)
             }
-            if session.clips.count > 1 {
+            if showsWholeEdit {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("Whole edit").font(.caption).foregroundStyle(.secondary)
                     Text(formatTime(session.totalDuration)).font(.title3.weight(.semibold).monospacedDigit())
-                    Text(session.clips.count == 1 ? "1 clip" : "\(session.clips.count) clips")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Text("\(session.clips.count) clips").font(.caption).foregroundStyle(.secondary)
                 }
             }
             Button("Undo Trim") {
@@ -796,6 +813,7 @@ private struct ClipTimes: View {
                 session.seek(clip: clip.id, sourceTime: clip.start)
                 seek(session.playhead)
             }
+            .fixedSize()
             .disabled(!clip.isTrimmed)
         }
     }
@@ -808,8 +826,8 @@ private struct ClipTimes: View {
                     .labelsHidden()
                     .textFieldStyle(.roundedBorder)
                     .multilineTextAlignment(.trailing)
-                    .frame(width: 80)
-                Text("s").foregroundStyle(.secondary)
+                    .frame(width: 72)
+                Text("s").foregroundStyle(.secondary).fixedSize()
             }
         }
     }
@@ -831,6 +849,10 @@ private struct VideoEditInspector: View {
         VStack(alignment: .leading, spacing: 20) {
             VideoActionHeader(action: .edit)
 
+            if workspace.joinedResultOnShow != nil {
+                InspectorNote("This is the new video. To change its clips, select one of the videos it's made from in the list.")
+            }
+
             InspectorSection(title: "Method") {
                 Picker("Method", selection: $workspace.videoEdit.mode) {
                     ForEach(EditMode.allCases) { Text($0.rawValue).tag($0) }
@@ -843,7 +865,7 @@ private struct VideoEditInspector: View {
                 } else {
                     InspectorNote(settings.mode == .precise
                                   ? "Cuts exactly where you chose, and lets you set the size, frame rate and format."
-                                  : "Instant and lossless, but cuts can only land on keyframes, so a clip may start a moment early.")
+                                  : "Instant, with no quality loss, but a clip may start a moment early.")
                 }
             }
 
@@ -874,7 +896,7 @@ private struct VideoEditInspector: View {
             }
             InspectorDetails {
                 Text("Every video in the list starts as one clip, in list order. Add more videos to join them.")
-                Text("Drag clips to reorder them. Right-click a clip to copy, move or remove it.")
+                Text("Right-click the timeline to copy, move or remove the clip under the playhead.")
                 Text("Clips without sound get silence, so the sound stays in step.")
             }
         }
@@ -882,23 +904,27 @@ private struct VideoEditInspector: View {
 
     private var sizeSection: some View {
         let output = settings.outputSize(for: session.clips)
+        // One clip is both the first and the largest, and then there is only a button for the first.
+        let size = settings.size == .largestClip && session.clips.count < 2 ? .firstClip : settings.size
         return InspectorSection(title: "Size", trailing: "\(Int(output.width)) × \(Int(output.height))") {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], spacing: 6) {
-                ChipButton(label: "First clip", selected: settings.size == .firstClip) {
+                ChipButton(label: "First", selected: size == .firstClip) {
                     workspace.videoEdit.size = .firstClip
                 }
+                .accessibilityLabel("Size of the first clip")
                 if session.clips.count > 1 {
-                    ChipButton(label: "Largest clip", selected: settings.size == .largestClip) {
+                    ChipButton(label: "Largest", selected: size == .largestClip) {
                         workspace.videoEdit.size = .largestClip
                     }
+                    .accessibilityLabel("Size of the largest clip")
                 }
                 ForEach(heights, id: \.0) { entry in
-                    ChipButton(label: entry.1, selected: settings.size == .height(entry.0)) {
+                    ChipButton(label: entry.1, selected: size == .height(entry.0)) {
                         workspace.videoEdit.size = .height(entry.0)
                     }
                 }
             }
-            InspectorNote("The shape follows the \(settings.size == .largestClip ? "largest" : "first") clip.")
+            InspectorNote("The shape follows the \(size == .largestClip ? "largest" : "first") clip.")
         }
     }
 

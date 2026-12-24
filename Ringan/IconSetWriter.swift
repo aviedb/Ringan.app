@@ -25,9 +25,9 @@ nonisolated struct IconSetWriter {
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: work) }
 
-        try await Task.detached(priority: .userInitiated) {
+        try await Task.detached(priority: magick.inBackground ? .utility : .userInitiated) {
             guard let artwork = IconArtwork(url: url) else {
-                throw MagickError(message: "This picture couldn't be opened, or it's completely transparent.")
+                throw MagickError(message: "This image couldn't be opened, or it's completely transparent.")
             }
             let files = Files(artwork: artwork, name: name, settings: settings, folder: folder, work: work)
             if settings.platforms.contains(.web) { try files.writeWeb() }
@@ -41,7 +41,7 @@ nonisolated struct IconSetWriter {
         }
         if settings.platforms.contains(.mac) {
             // iconutil is part of macOS.
-            try await MagickRunner(executable: URL(fileURLWithPath: "/usr/bin/iconutil"))
+            try await MagickRunner(executable: URL(fileURLWithPath: "/usr/bin/iconutil"), inBackground: magick.inBackground)
                 .run(["-c", "icns", work.appendingPathComponent("AppIcon.iconset").path,
                       "-o", folder.appendingPathComponent("Apple/AppIcon.icns").path])
         }

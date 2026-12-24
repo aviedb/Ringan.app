@@ -59,7 +59,7 @@ struct VideoRuleDetail: View {
                 }
 
                 Section {
-                    Button("Process existing videos now") { watcher.processExisting(in: rule) }
+                    Button("Process Existing Videos Now") { watcher.processExisting(in: rule) }
                 } footer: {
                     Text("Videos already in the folder are ignored unless you click this. Videos are processed one at a time and can take a while. A card in the corner of your screen shows the progress, and the menu bar icon can cancel the current one.")
                 }
@@ -90,7 +90,7 @@ struct VideoRuleDetail: View {
                 ForEach(EncodeSpeed.allCases) { Text($0.rawValue).tag($0) }
             }
             Toggle("Remove metadata (location, device and chapters)", isOn: $rule.optimize.stripMetadata)
-            Text("The resolution never changes and the result is an MP4. AAC audio is copied untouched.")
+            Text("The resolution never changes. The result is an MP4.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -116,7 +116,7 @@ struct VideoRuleDetail: View {
             }
             Toggle("Lower the resolution if the size is too small for it", isOn: $rule.compress.allowDownscale)
             Toggle("Remove metadata", isOn: $rule.compress.stripMetadata)
-            Text("Encodes in two passes to land just under the size. Videos already under it are left alone.")
+            Text("The result lands just under the size. Videos already under it are left alone.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -153,7 +153,7 @@ struct VideoRuleDetail: View {
                     ForEach(EncodeSpeed.allCases) { Text($0.rawValue).tag($0) }
                 }
             }
-            Text("Copying only changes the container, and can fail if the codecs don't fit the new format.")
+            Text("Copying is instant, but it can fail if the video doesn't fit the new format.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

@@ -1,6 +1,5 @@
 import SwiftUI
 import AppKit
-import PDFKit
 
 // MARK: - Loading pictures
 
@@ -177,12 +176,14 @@ struct CanvasInfoBar: View {
     var extra: [String] = []
     /// Videos play right in the canvas, so they don't need the Quick Look button (⌘Y still works).
     var showsQuickLook = true
+    /// Remove metadata shows the new file's own facts: its size isn't what the action is about.
+    var comparesSizes = true
     @EnvironmentObject private var workspace: Workspace
 
     var body: some View {
         HStack(spacing: 10) {
             switch item.status {
-            case .done(_, let inBytes, let outBytes, let note):
+            case .done(_, let inBytes, let outBytes, let note) where comparesSizes:
                 Text(item.status.sizeText ?? "")
                     .monospacedDigit()
                 SavingsPill(inBytes: inBytes, outBytes: outBytes)
@@ -218,9 +219,11 @@ struct CanvasInfoBar: View {
     private var facts: [String] {
         var parts: [String] = []
         if let size = item.pixelSize { parts.append("\(Int(size.width)) × \(Int(size.height))") }
-        let ext = item.url.pathExtension.uppercased()
+        var file = item.url, bytes = item.byteSize
+        if case .done(let output, _, let outBytes, _) = item.status { (file, bytes) = (output, outBytes) }
+        let ext = file.pathExtension.uppercased()
         if !ext.isEmpty { parts.append(ext) }
-        parts.append(formatBytes(item.byteSize))
+        parts.append(formatBytes(bytes))
         return parts
     }
 }
@@ -229,15 +232,17 @@ struct CanvasInfoBar: View {
 struct SavingsPill: View {
     let inBytes: Int64
     let outBytes: Int64
+    @Environment(\.backgroundProminence) private var backgroundProminence
 
     var body: some View {
         if inBytes > 0 {
-            let change = Double(outBytes - inBytes) / Double(inBytes)
-            let percent = Int((abs(change) * 100).rounded())
+            let percent = percentChange(from: inBytes, to: outBytes)
             if percent == 0 {
                 Pill(text: "Same size")
-            } else if change < 0 {
-                Pill(text: "−\(percent)%", symbol: "arrow.down", tint: .green)
+            } else if outBytes < inBytes {
+                // Green can't be read on a selected row's accent color.
+                Pill(text: "−\(percent)%", symbol: "arrow.down",
+                     tint: backgroundProminence == .increased ? .primary : .green)
             } else {
                 Pill(text: "+\(percent)%", symbol: "arrow.up", tint: .secondary)
             }
@@ -248,16 +253,20 @@ struct SavingsPill: View {
 // MARK: - Image canvas
 
 /// The canvas for image actions that work on the whole picture (Optimize, Compress, Convert, Resize,
-/// Remove metadata, Remove background): the selected picture, then a before/after view once there's a result.
+/// Remove background): the selected picture, then a before/after view once there's a result. Remove metadata shows one
+/// picture before and after a run, because the two look the same.
 struct ImageCanvas: View {
     @EnvironmentObject private var workspace: Workspace
     var hint = "Run the action to compare the result with the original here."
+    var compares = true
 
     var body: some View {
         if let item = workspace.selectedItem, item.kind == .image {
             VStack(spacing: 14) {
                 Group {
-                    if let result = resultURL(of: item), !item.status.isNewFiles {
+                    if !compares {
+                        SinglePicture(url: resultURL(of: item) ?? item.url)
+                    } else if let result = resultURL(of: item), !item.status.isNewFiles {
                         BeforeAfterView(before: item.url, after: result)
                     } else {
                         SinglePicture(url: item.url)
@@ -266,8 +275,8 @@ struct ImageCanvas: View {
                 .id(item.id)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                CanvasInfoBar(item: item)
-                statusLine(for: item)
+                CanvasInfoBar(item: item, comparesSizes: compares)
+                if compares { statusLine(for: item) } else { ProblemLine(item: item) }
             }
             .padding(24)
         } else {
@@ -289,22 +298,36 @@ extension ImageCanvas {
             Text("Drag across the picture to compare. Double-click to center the divider.")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
-        case .skipped(let message):
-            Label("Skipped: \(message)", systemImage: "minus.circle.fill")
-                .font(.caption)
-                .foregroundStyle(.orange)
-        case .failed(let message):
-            Label(message, systemImage: "exclamationmark.octagon.fill")
-                .font(.caption)
-                .foregroundStyle(.red)
-                .lineLimit(3)
-                .textSelection(.enabled)
+        case .skipped, .failed:
+            ProblemLine(item: item)
         case .running:
             EmptyView()
         case .idle:
             Text(hint)
                 .font(.caption)
                 .foregroundStyle(.tertiary)
+        }
+    }
+}
+
+/// Under the picture: why this file was skipped or failed. Nothing for any other file.
+struct ProblemLine: View {
+    let item: ImageItem
+
+    var body: some View {
+        switch item.status {
+        case .skipped(let message):
+            Label(message, systemImage: "minus.circle.fill")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        case .failed(let message, _):
+            Label(message, systemImage: "exclamationmark.octagon.fill")
+                .font(.caption)
+                .foregroundStyle(.red)
+                .lineLimit(3)
+                .textSelection(.enabled)
+        default:
+            EmptyView()
         }
     }
 }
@@ -321,7 +344,7 @@ struct SinglePicture: View {
                 FittedPicture(image: image)
             } else if failed {
                 EmptyStateView(symbol: "eye.slash", title: "No preview for this file",
-                               message: "The action still works. Use Quick Look (⌘Y) to see it.")
+                               message: "Use Quick Look (⌘Y) to see it.")
             } else {
                 ProgressView()
             }
@@ -367,6 +390,7 @@ struct VideoCanvas: View {
                                    spinner: workspace.ffmpegAvailable)
                 }
                 CanvasInfoBar(item: item, extra: videoFacts(item.video), showsQuickLook: false)
+                ProblemLine(item: item)
             }
             .padding(24)
             // A new result (or another video) shows the result first.
@@ -399,36 +423,46 @@ struct VideoCanvas: View {
         guard let info else { return [] }
         var parts = [formatDuration(info.duration)]
         if info.fps > 0 { parts.append("\(Int(info.fps.rounded())) fps") }
-        parts.append(info.videoCodec.uppercased())
+        parts.append(info.codecTitle)
         if info.isHDR { parts.append("HDR") }
         return parts
     }
 }
 
-// MARK: - PDF canvas
+// MARK: - A merged PDF or joined video
 
-/// The canvas for PDF actions that work on the whole file: the first page and the file's details.
-struct PDFCanvas: View {
-    @EnvironmentObject private var workspace: Workspace
+/// The new file itself, while its row is selected in the list: every page of a PDF, or the video in a player.
+struct JoinedResultCanvas: View {
+    let url: URL
+    let kind: MediaKind
     @State private var pageCount: Int?
 
     var body: some View {
-        if let item = workspace.selectedItem, item.kind == .pdf {
-            VStack(spacing: 14) {
-                SinglePicture(url: item.url)
-                    .id(item.id)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                CanvasInfoBar(item: item, extra: pageCount.map { [$0 == 1 ? "1 page" : "\($0) pages"] } ?? [])
-            }
-            .padding(24)
-            .task(id: item.url) {
-                let url = item.url
-                pageCount = await Task.detached(priority: .utility) {
-                    PDFDocument(url: url)?.pageCount
-                }.value
-            }
+        if !FileManager.default.fileExists(atPath: url.path) {
+            EmptyStateView(symbol: "questionmark.folder", title: "This file was moved or deleted")
+        } else if kind == .video {
+            MediaPlayerView(url: url) { FramePreview(url: url, time: 0.5, height: nil) }
+                .id(url)
+                .padding(24)
         } else {
-            EmptyStateView(symbol: "doc.richtext", title: "Select a PDF in the list")
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: PDFCardMetrics.thumbnail.width), spacing: 16)],
+                          spacing: 16) {
+                    ForEach(0..<(pageCount ?? 0), id: \.self) { index in
+                        VStack(spacing: 6) {
+                            PDFCardPicture(url: url, pageIndex: index)
+                            Text("\(index + 1)").font(.caption).foregroundStyle(.secondary)
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Page \(index + 1)")
+                    }
+                }
+                .padding(24)
+            }
+            .task(id: url) {
+                let url = url
+                pageCount = await Task.detached(priority: .userInitiated) { MergeSession.pageCount(of: url) }.value
+            }
         }
     }
 }

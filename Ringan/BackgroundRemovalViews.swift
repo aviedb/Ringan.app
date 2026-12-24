@@ -13,8 +13,8 @@ struct RemoveBackgroundPanel: View {
     var body: some View {
         ActionLayout {
             CutoutCanvas(hint: model.isInstalled
-                         ? "Run the action to see the cutout, then fine-tune it on the right."
-                         : "Download the model in the panel on the right to get started.")
+                         ? "Run the action to see the cutout, then adjust its edges and background."
+                         : "Download the model first.")
         } inspector: {
             VStack(alignment: .leading, spacing: 20) {
                 ImageActionHeader(action: .removeBackground)
@@ -125,7 +125,7 @@ struct CutoutOptionsView: View {
                 }
             }
 
-            Button("Reset to defaults") {
+            Button("Reset to Defaults") {
                 withAnimation(.smooth(duration: 0.2)) { settings = BackgroundRemovalSettings() }
             }
             .disabled(settings == BackgroundRemovalSettings())
@@ -193,7 +193,7 @@ enum CutoutBackdrop: String, CaseIterable, Identifiable {
     }
 }
 
-/// The selected image: the original until it has a waiting result, then the live cutout (made from the kept matte
+/// The selected image: the original until it has a result (saved or not), then the live cutout (made from the kept matte
 /// with the current settings), with Compare / Cutout / Mask views, a backdrop and zoom.
 struct CutoutCanvas: View {
     @EnvironmentObject private var workspace: Workspace
@@ -206,8 +206,7 @@ struct CutoutCanvas: View {
     static let zoomSteps: [CGFloat] = [1, 1.5, 2, 3, 4, 6, 8]
 
     var body: some View {
-        if let item = workspace.selectedItem, item.kind == .image,
-           workspace.isStaged(item.id), case .done = item.status {
+        if let item = workspace.selectedItem, item.kind == .image, case .done = item.status {
             VStack(spacing: 12) {
                 CutoutPreview(url: item.url,
                               pixelSize: item.pixelSize,
@@ -585,9 +584,9 @@ struct BackgroundModelCard: View {
 
     private var needsDownload: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("One-time download needed", systemImage: "arrow.down.circle")
+            Label("Download the model first", systemImage: "arrow.down.circle")
                 .font(.headline)
-            Text("Ringan stays small and fast until you need this tool. Download the model once (\(formatBytes(ModelManifest.builtIn.sizeBytes))) and it installs itself. After that, Remove background works offline.")
+            Text("Remove background needs a model that runs on your Mac. Download it once (\(formatBytes(ModelManifest.builtIn.sizeBytes))), and it works offline from then on.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -601,7 +600,7 @@ struct BackgroundModelCard: View {
             Button {
                 model.install()
             } label: {
-                Label(model.errorMessage == nil ? "Download model" : "Try again",
+                Label(model.errorMessage == nil ? "Download Model" : "Try Again",
                       systemImage: "arrow.down.to.line")
                     .frame(minWidth: 160)
             }
@@ -701,7 +700,7 @@ struct BackgroundModelSections: View {
                         HStack(spacing: 10) {
                             Text(model.cacheBytes > 0 ? formatBytes(model.cacheBytes) : "Empty")
                                 .foregroundStyle(.secondary)
-                            Button("Clear cache") { model.clearCache() }
+                            Button("Clear Cache") { model.clearCache() }
                                 .disabled(model.cacheBytes == 0 || model.isBusy)
                         }
                     }
@@ -729,7 +728,7 @@ struct BackgroundModelSections: View {
             } header: {
                 Text("Remove Background Model")
             } footer: {
-                Text("An optional \(formatBytes(ModelManifest.builtIn.sizeBytes)) download, and the only thing Ringan ever downloads. After that it works offline. Clearing the cache is safe: the next removal is just slower while macOS prepares the model again.")
+                Text("An optional \(formatBytes(ModelManifest.builtIn.sizeBytes)) download. After that, it works offline. Clearing the cache is safe, but the next run takes longer while macOS prepares the model again.")
             }
 
             Section {
@@ -740,7 +739,7 @@ struct BackgroundModelSections: View {
                          destination: URL(string: "https://ai.meta.com/resources/models-and-libraries/dinov3-license/")!)
                 }
                 if model.isInstalled {
-                    Button("Open the license notices that came with the model") { model.openLicenses() }
+                    Button("Open License Notices") { model.openLicenses() }
                 }
             } header: {
                 Text("About the Model")
@@ -749,10 +748,10 @@ struct BackgroundModelSections: View {
             }
         }
         .onAppear { model.refresh() }
-        .confirmationDialog("Remove the Remove background model?",
+        .confirmationDialog("Delete the Remove background model?",
                             isPresented: $confirmRemove,
                             titleVisibility: .visible) {
-            Button("Remove model", role: .destructive) { model.remove() }
+            Button("Delete Model", role: .destructive) { model.remove() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This frees its disk space. You can download it again whenever you need it.")
@@ -764,14 +763,14 @@ struct BackgroundModelSections: View {
         if model.isInstalled {
             HStack(spacing: 10) {
                 Button("Show in Finder") { model.revealInFinder() }
-                Button("Download again") { model.install() }
-                Button("Remove…", role: .destructive) { confirmRemove = true }
+                Button("Download Again") { model.install() }
+                Button("Delete…", role: .destructive) { confirmRemove = true }
             }
         } else {
             Button {
                 model.install()
             } label: {
-                Label("Download model", systemImage: "arrow.down.to.line")
+                Label("Download Model", systemImage: "arrow.down.to.line")
             }
             .primaryButtonStyle()
         }

@@ -34,8 +34,8 @@ struct CropPanel: View {
                 pixelSize: size,
                 rect: Binding(
                     get: { workspace.cropRects[item.id] },
-                    set: { workspace.cropRects[item.id] = $0 }),
-                ratio: workspace.cropSettings.ratio(imageSize: size))
+                    set: { workspace.setCrop($0, for: item.id) }),
+                ratio: workspace.cropRatio(for: item.id).ratio(imageSize: size))
             .id(item.id)
             .disabled(workspace.isRunning)
         } else {
@@ -47,12 +47,7 @@ struct CropPanel: View {
 
     private func controls(item: ImageItem, size: CGSize) -> some View {
         let rect = workspace.cropRects[item.id]
-        let kindBinding = Binding<CropRatioKind>(
-            get: { workspace.cropSettings.kind },
-            set: { newValue in
-                workspace.cropSettings.kind = newValue
-                workspace.applyRatioChange()
-            })
+        let chosen = workspace.cropRatio(for: item.id)
 
         return VStack(alignment: .leading, spacing: 20) {
             ImageActionHeader(action: .crop)
@@ -60,29 +55,33 @@ struct CropPanel: View {
             InspectorSection(title: "Aspect ratio") {
                 LazyVGrid(columns: ratioColumns, spacing: 6) {
                     ForEach(CropRatioKind.allCases) { kind in
-                        ChipButton(label: kind.rawValue, selected: kindBinding.wrappedValue == kind) {
-                            kindBinding.wrappedValue = kind
+                        ChipButton(label: kind.rawValue, selected: chosen.kind == kind) {
+                            workspace.setCropKind(kind)
                         }
                     }
                 }
 
-                if workspace.cropSettings.kind == .custom {
+                if chosen.kind == .custom {
                     HStack(spacing: 6) {
-                        TextField("Width", value: customBinding(\.customWidth), format: .number)
+                        TextField("Width", value: Binding(
+                            get: { chosen.customWidth },
+                            set: { workspace.setCustomCropRatio(width: $0, height: chosen.customHeight) }), format: .number)
                             .textFieldStyle(.roundedBorder)
                             .frame(width: 70)
                         Text(":")
-                        TextField("Height", value: customBinding(\.customHeight), format: .number)
+                        TextField("Height", value: Binding(
+                            get: { chosen.customHeight },
+                            set: { workspace.setCustomCropRatio(width: chosen.customWidth, height: $0) }), format: .number)
                             .textFieldStyle(.roundedBorder)
                             .frame(width: 70)
                     }
                 }
 
-                if workspace.cropSettings.kind != .free {
+                if chosen.kind != .free {
                     Button {
                         workspace.swapCropOrientation()
                     } label: {
-                        Label("Swap landscape / portrait", systemImage: "arrow.left.arrow.right")
+                        Label("Swap Landscape and Portrait", systemImage: "arrow.left.arrow.right")
                     }
                 }
             }
@@ -139,18 +138,9 @@ struct CropPanel: View {
             }
 
             if workspace.items.count > 1 {
-                InspectorNote("Images without a crop are skipped. “Apply to All” uses the same proportions on every image.")
+                InspectorNote("Images without a crop are left out. “Apply to All Images” gives every image this crop and ratio.")
             }
         }
-    }
-
-    private func customBinding(_ keyPath: WritableKeyPath<CropSettings, Double>) -> Binding<Double> {
-        Binding(
-            get: { workspace.cropSettings[keyPath: keyPath] },
-            set: { newValue in
-                workspace.cropSettings[keyPath: keyPath] = newValue
-                workspace.applyRatioChange()
-            })
     }
 }
 

@@ -68,19 +68,22 @@ struct WrapLayout: Layout {
 actor PDFThumbnailStore {
     static let shared = PDFThumbnailStore()
 
-    private var documents: [URL: PDFDocument] = [:]
+    private var documents: [String: PDFDocument] = [:]
     private var images: [String: NSImage] = [:]
 
     func thumbnail(url: URL, pageIndex: Int) -> SendableBox<NSImage?> {
-        let key = "\(url.path)#\(pageIndex)"
+        // A saved PDF can take the name of one that was deleted, so the file's date is part of what's remembered.
+        let changed = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+        let version = "\(url.path)@\(changed?.timeIntervalSince1970 ?? 0)"
+        let key = "\(version)#\(pageIndex)"
         if let cached = images[key] { return SendableBox(value: cached) }
 
         let document: PDFDocument?
-        if let known = documents[url] {
+        if let known = documents[version] {
             document = known
         } else {
             document = PDFDocument(url: url)
-            documents[url] = document
+            documents[version] = document
         }
         guard let page = document?.page(at: pageIndex) else { return SendableBox(value: nil) }
 
@@ -239,7 +242,7 @@ struct BrewNote: View {
             Label("\(message)  \(command)", systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
                 .textSelection(.enabled)
-            Button("Copy command") {
+            Button("Copy Command") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(command, forType: .string)
             }

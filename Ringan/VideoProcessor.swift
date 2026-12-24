@@ -5,8 +5,8 @@ nonisolated struct VideoJob {
     let url: URL
     let byteSize: Int64
     var info: VideoInfo?
-    /// For Export frame: the chosen moment, in seconds.
-    var frameTime: Double?
+    /// For Export frame: the chosen moments, in seconds.
+    var frameTimes: [Double] = []
 }
 
 /// Turns "a video + an action + settings" into ffmpeg runs. No UI state lives here, so the main window
@@ -69,7 +69,9 @@ nonisolated struct VideoProcessor {
         guard let first = finals.first else {
             throw MagickError(message: "ffmpeg finished but no output file was created.")
         }
-        return .done(output: first, inBytes: job.byteSize, outBytes: totalBytes, note: produced.note)
+        // Frames are new pictures, not a smaller version of the video.
+        return .done(output: first, inBytes: action == .frame ? 0 : job.byteSize, outBytes: totalBytes,
+                     note: produced.note)
     }
 
     // MARK: Smart optimize
@@ -89,8 +91,8 @@ nonisolated struct VideoProcessor {
         try await run(arguments, duration: info.duration, progress)
 
         let outBytes = fileSize(output)
-        if outBytes >= job.byteSize {
-            throw ItemSkip(message: "Re-encoding wouldn't make this video smaller (\(formatBytes(job.byteSize))).")
+        if !isWorthwhile(outBytes, insteadOf: job.byteSize) {
+            throw ItemSkip(message: "Already optimized \("(\(formatBytes(job.byteSize)))".unbroken).")
         }
         var note = "\(s.codec.rawValue), CRF \(crf)"
         if info.isHDR && s.codec == .h264 { note += ", HDR became SDR (HEVC keeps HDR)" }
@@ -104,7 +106,7 @@ nonisolated struct VideoProcessor {
         let info = try requireInfo(job)
         guard info.duration > 0 else { throw MagickError(message: "Couldn't read this video's length.") }
         let target = s.targetBytes
-        guard target > 0 else { throw MagickError(message: "Enter a target size above 0.") }
+        guard target > 0 else { throw MagickError(message: InputProblem.noTarget) }
         if job.byteSize <= target {
             throw ItemSkip(message: "Already \(formatBytes(job.byteSize)), under the target.")
         }
@@ -145,7 +147,7 @@ nonisolated struct VideoProcessor {
 
         var note = "\(s.codec.rawValue), \(videoBps / 1000) kbps"
         if height != info.height { note += ", scaled to \(height)p" }
-        if outBytes > target { note += ", \(formatBytes(outBytes - target)) over the target" }
+        if outBytes > target { note += ", " + ItemStatus.overTargetNote }
         return Produced(files: [(output, "_compressed")], ext: "mp4", note: note)
     }
 
@@ -224,7 +226,7 @@ nonisolated struct VideoProcessor {
         var arguments = ["-i", input(job.url)]
         arguments += mapArguments(strip: s.stripMetadata)
         arguments += ["-vf", filters.joined(separator: ",")]
-        arguments += videoArguments(codec: s.codec, crf: crf, speed: s.speed, info: info)
+        arguments += videoArguments(codec: s.codec, crf: crf, speed: .balanced, info: info)
         arguments += audioArguments(info)
         arguments += ["-movflags", "+faststart", output.path]
         try await run(arguments, duration: info.duration, progress)
@@ -246,7 +248,7 @@ nonisolated struct VideoProcessor {
             for encoder in format.requiredEncoders { try requireEncoder(encoder) }
         }
         if format.group == .audio, info?.hasAudio == false {
-            throw MagickError(message: "This video has no audio track to extract.")
+            throw ItemSkip(message: "This video has no sound to extract.")
         }
 
         let output = workDir.appendingPathComponent("out.\(format.ext)")
@@ -258,7 +260,8 @@ nonisolated struct VideoProcessor {
             if s.remux {
                 arguments += ["-map", "0:v:0", "-map", "0:a?", "-c", "copy"]
                 if info?.videoCodec == "hevc", format != .mkv { arguments += ["-tag:v", "hvc1"] }
-                note += ", copied without re-encoding"
+                // The video stays what it was, whatever the chosen format is called.
+                note = format.ext.uppercased() + (info.map { " (\($0.codecTitle))" } ?? "") + ", copied without re-encoding"
             } else {
                 let codec: VideoCodec = format == .mp4HEVC ? .hevc : .h264
                 let crf = s.quality.crf(for: codec)
@@ -328,13 +331,7 @@ nonisolated struct VideoProcessor {
         let plan = try ImageProcessor.makePlan(action: .convert, settings: imageSettings,
                                                job: probeJob, writableFormats: writableFormats)
 
-        let times: [Double]
-        if settings.frame.evenly {
-            let count = max(1, min(settings.frame.count, 200))
-            times = (0..<count).map { info.duration * (Double($0) + 0.5) / Double(count) }
-        } else {
-            times = [min(max(job.frameTime ?? 0, 0), max(info.duration - 0.05, 0))]
-        }
+        let times = job.frameTimes.map { min(max($0, 0), max(info.duration - 0.05, 0)) }
 
         var files: [(url: URL, suffix: String)] = []
         for (index, time) in times.enumerated() {
@@ -360,7 +357,7 @@ nonisolated struct VideoProcessor {
             progress(Double(index + 1) / Double(times.count))
         }
 
-        let note = files.count == 1 ? "frame at \(formatTime(times[0]))" : "\(files.count) frames"
+        let note = files.count == 1 ? "1 frame" : "\(files.count) frames"
         return Produced(files: files, ext: plan.ext, note: note)
     }
 
@@ -558,7 +555,7 @@ nonisolated struct VideoProcessor {
         let result = try await runner.run(full, duration: duration, progress: progress)
         if runner.isCancelled { throw VideoCancelled() }
         guard result.status == 0 else {
-            throw MagickError(message: ffmpegErrorSummary(result.stderr, status: result.status))
+            throw MagickError(tool: "ffmpeg", output: result.stderr, status: result.status)
         }
     }
 }

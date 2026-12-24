@@ -195,7 +195,7 @@ private struct WatchedFoldersPane: View {
             ContentUnavailableView {
                 Label("No Watched Folders", systemImage: "folder.badge.gearshape")
             } description: {
-                Text("New files in a watched folder are processed in the background.")
+                Text("Add a folder, and Ringan processes the new files in it by itself, even with no window open.")
             } actions: {
                 addMenu
                     .fixedSize()
@@ -222,7 +222,7 @@ private struct WatchedFoldersPane: View {
                             WatchedFolderRow(path: rule.path, name: rule.folderName,
                                              subtitle: rule.task == .optimize
                                                 ? "Smart optimize · \(rule.optimize.level.rawValue)"
-                                                : rule.task.shortTitle,
+                                                : rule.task.title,
                                              enabled: $rule.enabled)
                                 .tag(FolderSelection.image(rule.id))
                                 .contextMenu { menu(for: rule.folderURL, selection: .image(rule.id)) }
@@ -235,7 +235,7 @@ private struct WatchedFoldersPane: View {
                             WatchedFolderRow(path: rule.path, name: rule.folderName,
                                              subtitle: rule.task == .optimize
                                                 ? "Smart optimize · \(rule.optimize.codec.rawValue)"
-                                                : rule.task.shortTitle,
+                                                : rule.task.title,
                                              enabled: $rule.enabled)
                                 .tag(FolderSelection.video(rule.id))
                                 .contextMenu { menu(for: rule.folderURL, selection: .video(rule.id)) }
@@ -248,7 +248,7 @@ private struct WatchedFoldersPane: View {
                             WatchedFolderRow(path: rule.path, name: rule.folderName,
                                              subtitle: rule.task == .optimize
                                                 ? "Smart optimize · \(rule.optimize.level.rawValue)"
-                                                : rule.task.shortTitle,
+                                                : rule.task.title,
                                              enabled: $rule.enabled)
                                 .tag(FolderSelection.pdf(rule.id))
                                 .contextMenu { menu(for: rule.folderURL, selection: .pdf(rule.id)) }
@@ -443,9 +443,12 @@ struct WatchedFolderHeader: View {
             Button("Show in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
             }
-            Toggle("Watching", isOn: $enabled)
+            // No visible label, like the switch in the list, so the folder's name has room.
+            Toggle("Watch this folder", isOn: $enabled)
+                .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.small)
+                .help("Watch this folder")
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
@@ -495,7 +498,7 @@ struct RuleDetail: View {
                 }
 
                 Section {
-                    Button("Process existing images now") { watcher.processExisting(in: rule) }
+                    Button("Process Existing Images Now") { watcher.processExisting(in: rule) }
                 } footer: {
                     Text("Images already in the folder are ignored unless you click this.")
                 }
@@ -515,12 +518,6 @@ struct RuleDetail: View {
     private var customStrength: Binding<Double> {
         Binding(get: { Double(rule.optimize.customFactor) },
                 set: { rule.optimize.customFactor = Int($0) })
-    }
-
-    private var optimizeSummary: String {
-        let factor = rule.optimize.factor
-        return "JPEG quality is capped at \(OptimizeCurves.jpegMaxQuality(factor)) (files already below it are only optimized losslessly). "
-            + "PNG colors are reduced with quality 0–\(OptimizeCurves.pngQualityMax(factor)). Dimensions never change."
     }
 
     @ViewBuilder
@@ -544,7 +541,7 @@ struct RuleDetail: View {
                 }
             }
 
-            Text(optimizeSummary)
+            Text(rule.optimize.summary)
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -552,7 +549,7 @@ struct RuleDetail: View {
             Toggle("Convert HEIC, TIFF and BMP to JPG", isOn: $rule.optimize.convertIncompatible)
 
             if ExternalTool.jpegoptim == nil || ExternalTool.pngquant == nil {
-                Label("Install the optimizers once in Terminal:  brew install jpegoptim pngquant",
+                Label("Install jpegoptim and pngquant once in Terminal:  brew install jpegoptim pngquant",
                       systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundStyle(.orange)
@@ -577,7 +574,7 @@ struct RuleDetail: View {
                 ForEach(CompressFormat.allCases) { Text($0.rawValue).tag($0) }
             }
             Toggle("Remove metadata", isOn: $rule.compress.stripMetadata)
-            Text("To hit an exact size this mode may reduce the dimensions. For gentle everyday shrinking, use Smart optimize.")
+            Text("To get under the size, the dimensions may shrink too. To keep them, use Smart optimize.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -613,7 +610,7 @@ struct RuleDetail: View {
                 .foregroundStyle(.secondary)
 
         case .metadata:
-            Text("Strips EXIF, GPS and camera data. The photo is rotated upright first, and the color profile is removed too.")
+            Text("Removes the location, date, camera details and color profile. The photo is turned upright first.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -632,7 +629,7 @@ private struct ActionsPane: View {
     private var historySummary: String {
         if history.isEmpty { return "No runs yet" }
         let runs = history.jobs.count
-        return "\(formatBytes(history.totalSavedBytes)) saved · \(runs) \(runs == 1 ? "run" : "runs"), \(history.totalFiles) \(history.totalFiles == 1 ? "file" : "files")"
+        return "\(formatBytes(history.totalSavedBytes)) saved across \(history.totalFiles) \(history.totalFiles == 1 ? "file" : "files"), \(runs) recent \(runs == 1 ? "run" : "runs")"
     }
 
     var body: some View {
@@ -646,11 +643,11 @@ private struct ActionsPane: View {
             } header: {
                 Text("Finder Quick Compress")
             } footer: {
-                Text("Right-click files in Finder ▸ Services ▸ Quick compress (Ringan). Saves a smaller copy next to the original.")
+                Text("Right-click images in Finder ▸ Services ▸ Quick compress (Ringan). Saves a smaller copy next to the original.")
             }
 
             Section {
-                Toggle("Keep a history of finished runs", isOn: $history.isEnabled)
+                Toggle("Keep a history of recent runs", isOn: $history.isEnabled)
                 LabeledContent(historySummary) {
                     Button("Clear History…") { confirmClearHistory = true }
                         .disabled(history.isEmpty)
@@ -658,7 +655,7 @@ private struct ActionsPane: View {
             } header: {
                 Text("History")
             } footer: {
-                Text("Only file names and sizes are kept, on this Mac.")
+                Text("Runs are added when you save or copy the results. Only file names and sizes are kept, on this Mac. Watched folders and Finder quick actions aren't included.")
             }
             .confirmationDialog("Clear history?", isPresented: $confirmClearHistory) {
                 Button("Clear History", role: .destructive) { history.clear() }
@@ -693,11 +690,11 @@ private struct ToolsPane: View {
     var body: some View {
         Form {
             Section {
-                toolRow("jpegoptim", use: "JPEG optimize", found: ExternalTool.jpegoptim != nil)
-                toolRow("pngquant", use: "PNG optimize", found: ExternalTool.pngquant != nil)
-                toolRow("ffmpeg", use: "Video", found: ExternalTool.ffmpeg != nil && ExternalTool.ffprobe != nil)
-                toolRow("Ghostscript", use: "PDF compress", found: ExternalTool.gs != nil)
-                toolRow("qpdf", use: "PDF optimize", found: ExternalTool.qpdf != nil)
+                toolRow("jpegoptim", use: "Smart optimize for JPEG images", found: ExternalTool.jpegoptim != nil)
+                toolRow("pngquant", use: "Smart optimize for PNG images", found: ExternalTool.pngquant != nil)
+                toolRow("ffmpeg", use: "Video actions", found: ExternalTool.ffmpeg != nil && ExternalTool.ffprobe != nil)
+                toolRow("Ghostscript", use: "Smaller PDFs, and PDF to images", found: ExternalTool.gs != nil)
+                toolRow("qpdf", use: "Smaller PDFs, and Organize", found: ExternalTool.qpdf != nil)
                 LabeledContent {
                     HStack(spacing: 8) {
                         status(found: !app.versionLine.isEmpty)
@@ -751,7 +748,7 @@ private struct ToolsPane: View {
             Text("Installed")
                 .foregroundStyle(.secondary)
         } else {
-            Label("Missing", systemImage: "exclamationmark.triangle.fill")
+            Label("Not installed", systemImage: "exclamationmark.triangle.fill")
                 .symbolRenderingMode(.multicolor)
                 .foregroundStyle(.secondary)
         }

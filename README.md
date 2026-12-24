@@ -10,11 +10,11 @@ Drop in images, videos or PDFs, pick an action, then copy or save the result. Ev
   <img src="docs/home.png" alt="The empty Ringan window: a Choose Files button, and the last three runs with their sizes before and after">
 </p>
 
-The empty window is the drop target. Under it you see what Ringan has done lately, in numbers: each run's size before and after, and the total space saved.
+The empty window is the drop target. Under it you see what Ringan has done lately, in numbers: the size before and after of the last runs you kept, and the total space saved.
 
 <p align="center">
-  <img src="docs/actions.png" alt="Choosing an action for six images, grouped as Make smaller, Edit, Enhance and Privacy" width="49%">
-  <img src="docs/image-optimize.png" alt="Smart optimize result: a before and after slider, 16.1 MB to 2.9 MB for each photo" width="49%">
+  <img src="docs/actions.png" alt="Choosing an action for six images, grouped as Make smaller, Edit, Enhance, Privacy and Export" width="49%">
+  <img src="docs/image-optimize.png" alt="Smart optimize result: a before and after slider, and six photos going from 24.1 MB to 6.7 MB" width="49%">
   <img src="docs/video-edit.png" alt="Video Edit: two clips joined on a timeline, with trim handles and export settings" width="49%">
   <img src="docs/pdf-to-images.png" alt="PDF to images: a grid of pages with the odd pages selected" width="49%">
 </p>
@@ -34,15 +34,15 @@ There are plenty of online image tools (shout-out to my fav [ihateimg.cv](https:
 | **Convert format** | JPG, PNG, WebP, HEIC, AVIF, TIFF, GIF, BMP, ICO, JP2, JXL, or any format your ImageMagick can write |
 | **Crop** | Drag a crop box on a preview, with aspect-ratio presets, a landscape/portrait swap, a transparency grid and a live preview of the result. Each image keeps its own crop, or copy one to all |
 | **Resize** | Exact pixels or a percentage, keeping the aspect ratio and never enlarging |
-| **Rotate & flip** | Turn and mirror a live preview with the buttons, then **Apply** it to every image |
-| **Remove metadata** | Strips EXIF, GPS and camera data before you share a photo |
+| **Rotate & flip** | Turn and mirror the selected image or all of them, with a live preview. Every image keeps its own turn |
+| **Remove metadata** | Lists what is stored in a photo (location, date, camera and more), strips it, and checks the new file. Photos without metadata are left alone |
 | **Remove background** | Cuts out the subject and saves a transparent PNG with an on-device AI model (an optional download, [see below](#remove-background)) |
 | **Beautify screenshot** | Rounds the corners, adds a soft shadow and sets the picture on a background (transparent, a solid color or a gradient), with a margin you choose. Saved as PNG, so the corners stay see-through |
 | **Create icons** | Makes a folder of icons from one picture, with a live preview: a favicon set for websites (`favicon.ico`, touch and manifest icons, HTML tags), an Xcode `AppIcon.appiconset` for iPhone, iPad and Mac, an `.icns`, and Android launcher icons with a Play Store image |
 
 ### Video
 
-These appear when you drop a video. Videos are processed by `ffmpeg`, with a live progress bar and a **Cancel** button. **Edit** joins every video in the list into one, **Export frame** works on the selected video, and the rest run on each of them.
+These appear when you drop a video. Videos are processed by `ffmpeg`, with a live progress bar and a **Cancel** button. **Edit** joins every video in the list into one, **Export frame** saves the frames you add from any of them, and the rest run on each video.
 
 | Action | What it does |
 |---|---|
@@ -51,7 +51,7 @@ These appear when you drop a video. Videos are processed by `ffmpeg`, with a liv
 | **Downscale** | Reduces the resolution (4K down to 240p, or a custom height) and/or caps the frame rate |
 | **Convert format** | MP4 (H.264 or HEVC), MOV, MKV, WebM, AVI, GIF, animated WebP, or audio only (MP3, M4A, WAV, FLAC, Opus). MP4, MOV and MKV can be copied without re-encoding |
 | **Edit** | Trim, split, reorder, duplicate and remove clips on a timeline with a built-in player, then export them as one video. Pick the size, frame rate and codec, and whether to keep the sound. Clips of a different shape get black bars or are cropped to fill, your choice. **Precise** cuts exactly, **Fast** copies the streams instantly but cuts on keyframes |
-| **Export frame** | Saves any moment, or several evenly spaced frames, as an image in any image format |
+| **Export frame** | Collect moments from your videos, one by one or evenly spaced, and save them together as images in any image format |
 
 ### PDF
 
@@ -80,9 +80,9 @@ These appear when you drop a PDF. They use [Ghostscript](https://ghostscript.com
 
 Uses the [withoutBG Open Weights](https://withoutbg.com/open-weights-model) model, which runs on your Mac through Core ML, so your images are never uploaded.
 
-- **Optional download:** the model is not part of the app. The first time you choose Remove background, the panel offers a one-time **Download model** button (about 353 MB). Ringan checks it, installs it by itself and works offline afterwards.
+- **Optional download:** the model is not part of the app. The first time you choose Remove background, the panel offers a one-time **Download Model** button (about 353 MB). Ringan checks it, installs it by itself and works offline afterwards.
 - **Result:** always a PNG, saved as `name_nobg.png`, with a preview on a transparency grid. Copying it keeps the transparency.
-- **Manage it** in **Settings ▸ Models**: size, download again, show in Finder, remove. Using it builds up a cache that is safe to delete with **Clear cache**.
+- **Manage it** in **Settings ▸ Tools**: size, download again, show in Finder, delete. Using it builds up a cache that is safe to delete with **Clear Cache**.
 
 ## Install
 
@@ -123,36 +123,36 @@ Xcode fetches the one package Ringan uses ([Sparkle](https://sparkle-project.org
 ## How to use
 
 1. **Add files** by dropping them (or a folder) anywhere on the window, with **Choose Files…** (⌘O), or with **⌘V** (copied files, or a picture such as a screenshot). Images, videos and PDFs use different tools, so it works on one kind at a time and asks which if you mix them.
-2. **Pick an action** from the list that appears (or press ⌘1 to ⌘9), then adjust its options on the right. The action's name in the toolbar switches to another one at any time.
-3. Press the button at the bottom right (for example **Optimize 6 images**). Nothing is written yet: drag across the picture to compare before and after.
-4. **Copy** to the clipboard, or **Save** next to the originals (the folder menu next to it picks another folder). **Discard** lets you change a setting and run again.
-5. **Continue** keeps editing the results, for example convert and then crop. Remove a file with **×** or ⌫.
+2. **Pick an action** from the list that appears (or press its shortcut, such as ⌘1), then adjust its options on the right. To switch later, click the action's name in the toolbar.
+3. Press the button at the bottom right (for example **Optimize 6 Images**). Nothing is written yet: drag across the picture to compare before and after. **Crop**, **Rotate & flip**, **Beautify screenshot** and **Create icons** skip this step: the picture already shows the result, and the bar shows the exact size it will have.
+4. **Copy** to the clipboard, or **Save** next to the originals (the arrow next to it picks another folder). After changing a setting, **Update** makes the results again and **Revert** goes back. **Discard** throws the results away.
+5. **Continue** (⇧⌘K) keeps going with the results, for example convert and then crop. Remove a file with **×** or ⌫.
 
 **Show Command…** in the **⋯** menu displays the exact `magick` command that will run. Closing the window, or **Clear All Files** (Esc twice), clears the list, and ⌘Z brings it back. On a narrow window the list becomes a thumbnail strip.
 
-**History:** when the window is empty it shows your last three runs and the total space saved. Only file names and sizes are kept, on your Mac. Turn it off or clear it in **Settings ▸ General ▸ History**.
+**History:** when the window is empty it shows the last three runs you saved or copied, and the total space saved. A file counts once, when you keep a smaller version made with Smart optimize, Compress to size, Resize, Downscale or Convert format. Crops, trims, frames and results you throw away don't count, and neither do watched folders and Finder quick actions. Only file names and sizes are kept, on your Mac. Turn it off or clear it in **Settings ▸ Actions ▸ History**.
 
 ## Watched folders
 
 Open **Settings** (menu bar icon ▸ **Settings…**, or ⌘,) ▸ **Watched Folders**. Click **Image Folder…**, **Video Folder…** or **PDF Folder…** (or **+**), choose a folder (Downloads, your screenshots, your screen recordings, your scans…), then pick what happens to each new file and to the original: **moved to the Trash** (default) or **overwritten**.
 
-- **Images:** Smart optimize (default), compress to an exact size, convert, shrink to a maximum size, or remove metadata.
-- **Videos:** Smart optimize, compress to an exact size, downscale, or convert.
-- **PDFs:** Smart optimize, or compress to an exact size.
-- Only files that arrive **after** you add the folder are processed. **Process existing images now** (or videos, or PDFs) includes the ones already there. Subfolders are not watched.
+- **Images:** Smart optimize (default), Compress to size, Convert format, Resize (to a maximum size) or Remove metadata.
+- **Videos:** Smart optimize, Compress to size, Downscale or Convert format.
+- **PDFs:** Smart optimize or Compress to size.
+- Only files that arrive **after** you add the folder are processed. **Process Existing Images Now** (or Videos, or PDFs) includes the ones already there. Subfolders are not watched.
 - A file is processed only once it has finished being written (a video must stop changing for a few seconds), so downloads and recordings in progress are left alone.
 - Smart optimize, compress and remove metadata replace the original only if the result is smaller. Files Ringan writes are marked, so they are never processed twice.
-- Images go one at a time, and videos in their own queue, so a long video never holds up your photos. **Cancel the video being processed** and **Pause folder watching** are in the menu bar.
+- Images go one at a time, and videos in their own queue, so a long video never holds up your photos. You can cancel the video being processed, or pause watching, from the menu bar icon.
 
-**Dock and menu bar:** Ringan starts without a Dock icon, and watching continues when you close every window. In **Settings ▸ General** you can show the icon only while a window is open (default), always, or never, and turn on **Launch Ringan at login**. The floating preview can be turned off there too.
+**Dock and menu bar:** Ringan starts without a Dock icon, and watching continues when you close every window. In **Settings ▸ General** you can show the icon only while a window is open (default), always, or never, and turn on **Launch at login**. The floating preview can be turned off there too.
 
-**Finder:** right-click a file ▸ **Open With ▸ Ringan**, or **Services** (at the bottom of the menu) for **Open in Ringan**, **Compress / Convert / Crop / Resize with Ringan…**, **Quick compress** (runs Smart optimize right away) and **Remove metadata**. Quick actions save next to the original.
+**Finder:** right-click a file ▸ **Open With ▸ Ringan**, or **Services** (at the bottom of the menu) for **Open in Ringan**, **Compress / Convert / Crop / Resize with Ringan…**, **Quick compress** (runs Smart optimize right away) and **Remove metadata**. Quick actions save next to the original. The strength of Quick compress is in **Settings ▸ Actions**.
 
 ## Where files are saved
 
 - Results are written when you click **Save**. Originals are never overwritten, except by watched folders when you choose that. Pasted pictures save to Downloads unless you pick a folder.
 - Name clashes get a number: `photo 2.jpg`.
-- Images get a suffix by action: `_optimized`, `_compressed`, `_cropped`, `_resized`, `_rotated`, `_clean`, `_nobg`, `_beautified`. **Create icons** saves a folder named `name_icons`. Videos get `_optimized`, `_compressed`, `_720p` or `_30fps`, `_trimmed` (one clip, only trimmed) or `_edited`, and `_frame_12-50s`. PDFs get `_optimized`, `_compressed`, and `_merged` or `_organized`, and PDF pages saved as images are named `name_page-001.png` after their real page number. **Convert** keeps the name with a new extension.
+- Images get a suffix by action: `_optimized`, `_compressed`, `_cropped`, `_resized`, `_rotated`, `_clean`, `_nobg`, `_beautified`. **Create icons** saves a folder named `name_icons`. Videos get `_optimized`, `_compressed`, `_720p` or `_30fps`, `_trimmed` (one clip, only trimmed) or `_edited`, and `_frame_12-50s`. PDFs get `_optimized`, `_compressed`, and `_merged` or `_organized`, and PDF pages saved as images are named `name_page-001.png` after their real page number, in a folder named `name_pages` when there is more than one. **Convert** keeps the name with a new extension.
 
 **Supported input:** images in JPG, PNG, HEIC/HEIF, WebP, TIFF and BMP, videos in anything ffmpeg can read (MP4, MOV, MKV, WebM, AVI and more), and PDFs.
 
@@ -171,14 +171,14 @@ Open **Settings** (menu bar icon ▸ **Settings…**, or ⌘,) ▸ **Watched Fol
 - **"Apple could not verify Ringan is free of malware", or "Ringan can't be opened".** Use **Open Anyway** in **System Settings ▸ Privacy & Security**, as in [Install](#install). You only need to do this once; updates install without asking again.
 - **"An error occurred in retrieving update information."** Ringan couldn't reach GitHub. Check your connection and try **Check for Updates…** again later.
 - **Some tools are missing.** Open **Help ▸ Set Up Tools…**: it lists what each kind of file needs and the command to install it.
-- **"ImageMagick (magick) wasn't found."** Run `brew install imagemagick`. If it lives somewhere unusual, click **Choose magick…** (usually `/opt/homebrew/bin/magick` on Apple Silicon, `/usr/local/bin/magick` on Intel).
-- **"jpegoptim", "pngquant" or "ffmpeg" isn't installed.** Run `brew install jpegoptim pngquant ffmpeg`. **Settings ▸ General ▸ Tools** shows which one is missing.
-- **"Ghostscript" or "qpdf" isn't installed.** Run `brew install ghostscript qpdf`. PDF to images needs only Ghostscript, and Organize needs only qpdf. The PDF panels have a **Copy command** button for this.
+- **"ImageMagick wasn't found."** Run `brew install imagemagick`. If it lives somewhere unusual, click **Choose magick…** (usually `/opt/homebrew/bin/magick` on Apple Silicon, `/usr/local/bin/magick` on Intel).
+- **"jpegoptim", "pngquant" or "ffmpeg" isn't installed.** Run `brew install jpegoptim pngquant ffmpeg`. **Settings ▸ Tools** shows which one is missing.
+- **"Ghostscript" or "qpdf" isn't installed.** Run `brew install ghostscript qpdf`. PDF to images needs only Ghostscript, and Organize needs only qpdf. The PDF panels show the command, with a button to copy it.
 - **A format is missing from Convert.** Only formats your ImageMagick (`magick -list format`) or ffmpeg can write are shown. For video, try `brew reinstall ffmpeg`.
-- **Remove background says the model isn't installed, or the download fails.** Open **Settings ▸ Models** and click **Download model** (or **Download again**). It needs an internet connection. If it says the file is damaged, try again.
+- **Remove background says the model isn't installed, or the download fails.** Open **Settings ▸ Tools** and click **Download Model** (or **Download Again**). It needs an internet connection. If it says the file is damaged, try again.
 - **The Services entries don't appear in Finder.** Run the app once from **Applications**, then tick the Ringan items in **System Settings ▸ Keyboard ▸ Keyboard Shortcuts ▸ Services**. As a last resort, log out and back in.
 - **There's no Dock icon, or no floating preview.** Both are settings: see **Settings ▸ General**.
-- **The empty window shows no recent runs.** History may be off: see **Settings ▸ General ▸ History**.
+- **The empty window shows no recent runs.** History may be off: see **Settings ▸ Actions ▸ History**. Runs show up once you save or copy their results.
 - **macOS asks for access to Pictures, Desktop or Downloads.** Click **Allow**, so the app can read your images and write the results.
 - **Build errors.** Check that App Sandbox is off, the destination is My Mac, and **Info.plist File** is `Ringan-Info.plist`. Otherwise open an issue with the full error text.
 

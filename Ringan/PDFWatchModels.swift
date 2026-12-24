@@ -8,19 +8,7 @@ nonisolated enum PDFWatchTask: String, CaseIterable, Identifiable, Codable {
 
     var id: String { rawValue }
 
-    var title: String {
-        switch self {
-        case .optimize: return "Smart optimize"
-        case .compress: return "Compress to an exact target size"
-        }
-    }
-
-    var shortTitle: String {
-        switch self {
-        case .optimize: return "Smart optimize"
-        case .compress: return "Compress to size"
-        }
-    }
+    var title: String { action.title }
 
     var workingTitle: String {
         switch self {

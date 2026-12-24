@@ -16,6 +16,16 @@ nonisolated struct VideoInfo: Equatable {
     var isHDR: Bool
 
     var hasAudio: Bool { audioCodec != nil }
+
+    /// "H.264" instead of ffmpeg's "h264".
+    var codecTitle: String {
+        switch videoCodec {
+        case "h264": return "H.264"
+        case "mpeg4": return "MPEG-4"
+        case "prores": return "ProRes"
+        default: return videoCodec.uppercased()
+        }
+    }
     var isTenBit: Bool { pixelFormat.contains("10") || pixelFormat.contains("12") }
 }
 
@@ -44,12 +54,12 @@ nonisolated enum VideoAction: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .optimize: return "Re-encode with H.264 or HEVC for a much smaller file at the same look."
-        case .compress: return "Get each video under a size you choose, like 25 MB."
-        case .downscale: return "Reduce the resolution or frame rate, such as 4K down to 1080p."
-        case .convert: return "MP4, MOV, MKV, WebM, GIF, animated WebP, or just the audio."
+        case .optimize: return "Make videos much smaller while they look about the same."
+        case .compress: return "Get each video under a size you choose, like 25\u{00A0}MB."
+        case .downscale: return "Lower the resolution or frame rate, such as 4K to 1080p."
+        case .convert: return "Change the format, make a GIF, or save only the sound."
         case .edit: return "Trim, cut, reorder and join clips into one video."
-        case .frame: return "Save any frame as an image, in any image format."
+        case .frame: return "Save moments from your videos as images."
         }
     }
 
@@ -91,6 +101,15 @@ nonisolated enum VideoQuality: String, CaseIterable, Identifiable, Codable {
     case small = "Smaller file"
 
     var id: String { rawValue }
+
+    /// What to expect, under the choices.
+    var note: String {
+        switch self {
+        case .high: return "Hard to tell from the original."
+        case .balanced: return "Looks about the same on most screens."
+        case .small: return "Fine details get softer."
+        }
+    }
 
     /// x264 / x265 constant rate factor. Lower means better quality and a bigger file.
     func crf(for codec: VideoCodec) -> Int {
@@ -291,7 +310,6 @@ nonisolated struct VideoDownscaleSettings: Codable {
     var fpsCap = 0
     var codec: VideoCodec = .h264
     var quality: VideoQuality = .balanced
-    var speed: EncodeSpeed = .balanced
     var stripMetadata = true
 
     var resolvedHeight: Int {
@@ -312,9 +330,8 @@ nonisolated struct VideoConvertSettings: Codable {
 }
 
 nonisolated struct FrameSettings: Codable {
-    /// false: the frame at the playhead. true: several frames spaced evenly through the video.
-    var evenly = false
-    var count = 5
+    /// How many frames "Add Evenly Spaced" adds.
+    var count = 6
 }
 
 nonisolated struct VideoProcessorSettings {
@@ -322,7 +339,6 @@ nonisolated struct VideoProcessorSettings {
     var compress = VideoCompressSettings()
     var downscale = VideoDownscaleSettings()
     var convert = VideoConvertSettings()
-    var frame = FrameSettings()
     /// The image format for exported frames (same options as the image Convert tool).
     var frameFormat = ConvertSettings(target: "png", useOther: false, otherExtension: "", quality: 90)
 }

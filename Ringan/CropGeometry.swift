@@ -1,5 +1,30 @@
 import CoreGraphics
 
+/// The box a crop started from, before an aspect ratio reshaped it.
+nonisolated struct CropBase {
+    let rect: CGRect
+    /// Whether landscape and portrait were swapped when the box was made.
+    let swapped: Bool
+    /// Found by Trim to Content: a ratio grows around this box instead of cutting into it.
+    var isContent = false
+
+    /// The crop for `ratio`, always worked out from the starting box, so going back to an earlier ratio gives the
+    /// same crop again.
+    func crop(ratio: CGFloat, swapped now: Bool, bounds: CGRect) -> CGRect {
+        if isContent { return CropGeometry.cover(ratio: ratio, around: rect, bounds: bounds) }
+        return CropGeometry.fit(ratio: ratio, in: now == swapped ? rect : turned(in: bounds), bounds: bounds)
+    }
+
+    /// The box turned a quarter around its center, made smaller only when it doesn't fit in the picture that way.
+    private func turned(in bounds: CGRect) -> CGRect {
+        guard rect.width > 0, rect.height > 0 else { return rect }
+        let scale = min(1, bounds.width / rect.height, bounds.height / rect.width)
+        let size = CGSize(width: rect.height * scale, height: rect.width * scale)
+        return CropGeometry.clampOrigin(CGRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2,
+                                               width: size.width, height: size.height), in: bounds)
+    }
+}
+
 /// Pure math for the crop box. Everything is in IMAGE PIXELS (origin top-left),
 /// so the same numbers are what we pass to `magick -crop`.
 nonisolated enum CropGeometry {
@@ -37,6 +62,20 @@ nonisolated enum CropGeometry {
         h *= shrink
         let out = CGRect(x: rect.midX - w / 2, y: rect.midY - h / 2, width: w, height: h)
         return clampOrigin(out, in: bounds)
+    }
+
+    /// The crop `rect` of one picture, carried over to a picture of another shape: just as large compared with the
+    /// biggest box that fits there, and around the same spot. `ratio` is what it must keep in the other picture.
+    static func carryOver(_ rect: CGRect, from: CGSize, to: CGSize, ratio: CGFloat) -> CGRect {
+        let target = CGRect(origin: .zero, size: to)
+        guard ratio > 0, rect.width > 0, rect.height > 0, from.width > 0, from.height > 0 else { return target }
+        let source = CGRect(origin: .zero, size: from)
+        let part = min(1, rect.width / fit(ratio: rect.width / rect.height, in: source, bounds: source).width)
+        let biggest = fit(ratio: ratio, in: target, bounds: target)
+        let size = CGSize(width: biggest.width * part, height: biggest.height * part)
+        let center = CGPoint(x: rect.midX / from.width * to.width, y: rect.midY / from.height * to.height)
+        return clampOrigin(CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2,
+                                  width: size.width, height: size.height), in: target)
     }
 
     static func clampOrigin(_ rect: CGRect, in bounds: CGRect) -> CGRect {

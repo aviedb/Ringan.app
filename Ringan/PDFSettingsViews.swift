@@ -41,7 +41,7 @@ struct PDFRuleDetail: View {
                         ForEach(OriginalHandling.allCases) { Text($0.rawValue).tag($0) }
                     }
                     if rule.originalHandling == .overwrite {
-                        Text("Overwriting can't be undone. The original still goes to the Trash.")
+                        Text("Overwriting can't be undone.")
                             .font(.caption)
                             .foregroundStyle(.orange)
                     }
@@ -53,7 +53,7 @@ struct PDFRuleDetail: View {
                 }
 
                 Section {
-                    Button("Process existing PDFs now") { watcher.processExisting(in: rule) }
+                    Button("Process Existing PDFs Now") { watcher.processExisting(in: rule) }
                 } footer: {
                     Text("PDFs already in the folder are ignored unless you click this. PDFs are processed one at a time.")
                 }
@@ -80,7 +80,7 @@ struct PDFRuleDetail: View {
             }
             .pickerStyle(.segmented)
             Toggle("Remove metadata", isOn: $rule.optimize.stripMetadata)
-            Text("Pages are not resized. qpdf cleans the file structure, then Ghostscript re-compresses embedded images.")
+            Text("Text stays sharp, and the pictures inside are compressed again.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -99,7 +99,7 @@ struct PDFRuleDetail: View {
                 }
             }
             Toggle("Remove metadata", isOn: $rule.compress.stripMetadata)
-            Text("It tries higher quality first and steps image resolution down only as far as needed. PDFs already under the target are left alone.")
+            Text("Pictures lose only as much detail as needed. PDFs already under the size are left alone.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

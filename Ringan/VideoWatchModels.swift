@@ -8,23 +8,7 @@ nonisolated enum VideoWatchTask: String, CaseIterable, Identifiable, Codable {
 
     var id: String { rawValue }
 
-    var title: String {
-        switch self {
-        case .optimize: return "Smart optimize"
-        case .compress: return "Compress to an exact target size"
-        case .downscale: return "Downscale"
-        case .convert: return "Convert to another format"
-        }
-    }
-
-    var shortTitle: String {
-        switch self {
-        case .optimize: return "Smart optimize"
-        case .compress: return "Compress to size"
-        case .downscale: return "Downscale"
-        case .convert: return "Convert"
-        }
-    }
+    var title: String { action.title }
 
     /// What the floating preview says while this runs.
     var workingTitle: String {

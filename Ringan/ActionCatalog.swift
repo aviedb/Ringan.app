@@ -31,6 +31,12 @@ extension WorkspaceAction {
         guard let index = Self.ordered.firstIndex(of: self), index < 9 else { return nil }
         return index + 1
     }
+
+    /// The shortcut as shown next to the action: "⌘1". Create icons comes tenth, so it has a letter instead.
+    var shortcutKeys: String? {
+        if let number { return "⌘\(number)" }
+        return self as? ImageAction == .icons ? "⇧⌘I" : nil
+    }
 }
 
 private enum GroupTint {
@@ -92,8 +98,9 @@ extension Workspace {
         }
     }
 
-    /// Actions can't be switched while one is running, or while its results wait to be copied or saved.
-    var canSwitchAction: Bool { !items.isEmpty && !isRunning && !hasPendingResults }
+    /// Actions can't be switched while one is running, or while its results wait to be saved. An action that shows its
+    /// result live has nothing waiting that couldn't be made again.
+    var canSwitchAction: Bool { !items.isEmpty && !isRunning && (!hasPendingResults || showsResultLive) }
 
     /// The names of the current kind's actions, in ⌘1…⌘9 order.
     var actionTitlesInOrder: [(title: String, symbol: String)] {
@@ -118,6 +125,7 @@ extension Workspace {
     /// Back to the start screen that lists every action (⌘0).
     func showAllActions() {
         guard canSwitchAction else { return }
+        dropLiveResults()
         switch activeKind {
         case .image:
             action = nil
@@ -126,6 +134,11 @@ extension Workspace {
         case .pdf: pdfAction = nil
         }
     }
+}
+
+nonisolated extension ImageAction {
+    /// The picture in the middle already is the result, so these have no Run button (see `Workspace.showsResultLive`).
+    var showsResultLive: Bool { [.crop, .rotate, .beautify, .icons].contains(self) }
 }
 
 // MARK: - Start screen: every action, grouped
@@ -145,7 +158,7 @@ struct ActionStartView<Action: WorkspaceAction>: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(heading)
                         .font(.system(size: 24, weight: .bold))
-                    Text("Pick an action. You can switch at any time from the toolbar, or with ⌘1 to ⌘9.")
+                    Text("You can switch to another action later from the toolbar, or with \("⌘1 to ⌘\(min(9, Action.ordered.count))".unbroken).")
                         .foregroundStyle(.secondary)
                 }
 
@@ -197,8 +210,8 @@ private struct ActionCard<Action: WorkspaceAction>: View {
                     }
                 }
                 Spacer(minLength: 0)
-                if let number = action.number {
-                    KeyCaps(keys: "⌘\(number)")
+                if let keys = action.shortcutKeys {
+                    KeyCaps(keys: keys)
                 }
             }
             .padding(14)
@@ -243,7 +256,8 @@ struct ActionSwitcher: View {
             }
             .disabled(!workspace.canSwitchAction)
             .help(workspace.canSwitchAction ? "Switch to another action"
-                  : "Save, copy or discard the results first to switch actions")
+                  : workspace.isRunning ? "Wait for the run to finish to switch actions"
+                  : "Continue with the results, or save or discard them, to switch actions")
             .popover(isPresented: $showList, arrowEdge: .bottom) {
                 switcherList
             }
@@ -289,7 +303,7 @@ private struct ActionSwitcherList<Action: WorkspaceAction>: View {
             Divider()
             Button(action: allActions) {
                 HStack {
-                    Label("All actions", systemImage: "square.grid.2x2")
+                    Label("All Actions", systemImage: "square.grid.2x2")
                     Spacer()
                     KeyCaps(keys: "⌘0")
                 }
@@ -321,8 +335,8 @@ private struct SwitcherRow<Action: WorkspaceAction>: View {
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(Color.accentColor)
                 }
-                if let number = action.number {
-                    KeyCaps(keys: "⌘\(number)")
+                if let keys = action.shortcutKeys {
+                    KeyCaps(keys: keys)
                 }
             }
             .padding(.horizontal, 8)

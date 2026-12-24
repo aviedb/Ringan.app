@@ -29,6 +29,7 @@ nonisolated struct PDFProcessor {
                  settings: PDFProcessorSettings,
                  outputDirectory: URL?,
                  reserved: inout Set<String>) async throws -> ItemStatus {
+        if PDFLock.isLocked(job.url) { throw MagickError(message: ToolErrorText.lockedPDF) }
         switch action {
         case .optimize:
             return try await optimize(job: job, settings: settings.optimize,
@@ -73,8 +74,8 @@ nonisolated struct PDFProcessor {
         }
         consider(recompressed, note: "\(profile.title), \(profile.resolution) dpi")
 
-        guard let chosen = best, chosen.bytes < job.byteSize else {
-            throw ItemSkip(message: "Already as small as it can get (\(formatBytes(job.byteSize))).")
+        guard let chosen = best, isWorthwhile(chosen.bytes, insteadOf: job.byteSize) else {
+            throw ItemSkip(message: "Already optimized \("(\(formatBytes(job.byteSize)))".unbroken).")
         }
 
         let final = try move(output: chosen.url, job: job, suffix: PDFAction.optimize.suffix,
@@ -89,7 +90,7 @@ nonisolated struct PDFProcessor {
                           outputDirectory: URL?,
                           reserved: inout Set<String>) async throws -> ItemStatus {
         let target = settings.targetBytes
-        guard target > 0 else { throw MagickError(message: "Enter a target size above 0.") }
+        guard target > 0 else { throw MagickError(message: InputProblem.noTarget) }
         if job.byteSize <= target {
             throw ItemSkip(message: "Already \(formatBytes(job.byteSize)), under the target.")
         }
@@ -132,16 +133,14 @@ nonisolated struct PDFProcessor {
         }
 
         let chosen = fitting ?? smallest
-        guard let chosen, chosen.bytes < job.byteSize else {
-            throw ItemSkip(message: "Couldn't make this PDF smaller than it already is (\(formatBytes(job.byteSize))).")
+        guard let chosen, hitTarget || isWorthwhile(chosen.bytes, insteadOf: job.byteSize) else {
+            throw ItemSkip(message: "No smaller version found \("(\(formatBytes(job.byteSize)))".unbroken).")
         }
 
         let final = try move(output: chosen.url, job: job, suffix: PDFAction.compress.suffix,
                               outputDirectory: outputDirectory, reserved: &reserved)
         var note = chosen.note
-        if !hitTarget {
-            note += ", \(formatBytes(chosen.bytes)) is still over the target"
-        }
+        if !hitTarget { note += ", " + ItemStatus.overTargetNote }
         return .done(output: final, inBytes: job.byteSize, outBytes: chosen.bytes, note: note)
     }
 
@@ -155,10 +154,7 @@ nonisolated struct PDFProcessor {
         defer { try? FileManager.default.removeItem(at: workDir) }
 
         let ext = settings.resolvedExtension
-        guard !ext.isEmpty else { throw MagickError(message: "Choose a format for the page images.") }
-        guard !ImageFiles.blockedOutputs.contains(ext) else {
-            throw MagickError(message: "This app only exports pages as image formats.")
-        }
+        if let problem = settings.format.problem(writableFormats: []) { throw MagickError(message: problem) }
 
         // Render the pages to PNG first, at the chosen resolution. Ghostscript is the reliable PDF renderer.
         let pattern = workDir.appendingPathComponent("page-%04d.png").path
@@ -180,7 +176,7 @@ nonisolated struct PDFProcessor {
             .filter { $0.pathExtension.lowercased() == "png" }
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
         guard !rendered.isEmpty else {
-            throw MagickError(message: "Ghostscript couldn't render any pages from this PDF.")
+            throw MagickError(message: "Can't read this PDF's pages. It may be damaged.")
         }
 
         let stem = OutputNaming.sanitize(job.url.deletingPathExtension().lastPathComponent)
@@ -213,8 +209,9 @@ nonisolated struct PDFProcessor {
             totalOut += fileSize(final)
         }
 
-        let note = "\(outputs.count) \(outputs.count == 1 ? "page" : "pages"), \(ext.uppercased()) at \(dpi) dpi"
-        return .done(output: outputs[0], inBytes: job.byteSize, outBytes: totalOut, note: note)
+        // The pages are new pictures, not a smaller version of the PDF.
+        let note = "\(outputs.count) \(outputs.count == 1 ? "image" : "images")"
+        return .done(output: outputs[0], inBytes: 0, outBytes: totalOut, note: note)
     }
 
     // MARK: - Helpers
@@ -305,7 +302,7 @@ nonisolated struct PDFProfile {
 nonisolated enum PDFPageScaler {
     static func scaleToSameWidth(input: URL, output: URL, reference: OrganizeWidthReference) throws {
         guard let document = CGPDFDocument(input as CFURL), document.numberOfPages > 0 else {
-            throw MagickError(message: "The merged PDF could not be opened to resize its pages.")
+            throw MagickError(message: "Couldn't open the merged PDF to resize its pages.")
         }
         let pages = (1...document.numberOfPages).compactMap { document.page(at: $0) }
         let sizes = pages.map(visibleSize)
@@ -324,7 +321,7 @@ nonisolated enum PDFPageScaler {
         }
         var firstBox = CGRect(x: 0, y: 0, width: targetWidth, height: targetWidth)
         guard let context = CGContext(output as CFURL, mediaBox: &firstBox, info as CFDictionary) else {
-            throw MagickError(message: "The resized PDF could not be written.")
+            throw MagickError(message: "Couldn't write the resized PDF.")
         }
 
         for (page, size) in zip(pages, sizes) {

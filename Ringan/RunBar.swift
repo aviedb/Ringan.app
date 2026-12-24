@@ -3,31 +3,68 @@ import AppKit
 
 // MARK: - Bottom bar: run, watch the progress, then copy or save
 
-/// Three states: ready to run, running (with overall progress and Cancel), and results waiting to be
-/// copied or saved. Uses one row when there is room, and two rows in a narrow window.
+/// Fills `ResultsBar` with what the window holds right now.
 struct RunBar: View {
     @EnvironmentObject private var workspace: Workspace
     @EnvironmentObject private var backgroundModel: BackgroundModelStore
 
     var body: some View {
-        Group {
-            if workspace.isRunning {
-                runningBar
-            } else if workspace.hasPendingResults {
-                resultsBar
-            } else {
-                readyBar
-            }
+        let state = state
+        ResultsBar(state: state,
+                   destination: destination(for: state),
+                   places: places,
+                   problem: workspace.isRunning ? nil : problem,
+                   canUseResults: workspace.canContinueWithResults,
+                   actions: .init(run: { Task { await workspace.run() } },
+                                  cancel: { workspace.cancel() },
+                                  update: { workspace.confirmResults() },
+                                  revert: { workspace.revertSettings() },
+                                  discard: { workspace.discardResults() },
+                                  copy: { workspace.copyResultsToClipboard() },
+                                  save: { workspace.confirmResults() },
+                                  choose: { workspace.useOutputFolder($0) },
+                                  chooseFolder: { workspace.chooseOutputFolder() },
+                                  clearRecentFolders: { workspace.clearRecentOutputFolders() },
+                                  showInFinder: { workspace.revealResults() },
+                                  useResults: { workspace.useResults() }))
+    }
+
+    private var state: ResultsBarState {
+        if workspace.isRunning { return running }
+        if workspace.showsResultLive { return workspace.savedResultsAreCurrent ? .saved(outcome) : live }
+        if workspace.hasPendingResults {
+            if workspace.needsUpdateBeforeSaving || workspace.updateIsBlocked { return outdated }
+            if workspace.resultsNeedUpdate { return .appliedOnSave }
+            return .unsaved(outcome, source: source)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity)
-        .background(.bar)
-        .animation(.smooth(duration: 0.2), value: workspace.isRunning)
-        .animation(.smooth(duration: 0.2), value: workspace.hasPendingResults)
+        if workspace.savedResultsAreCurrent { return .saved(outcome) }
+        return ready
     }
 
     // MARK: Ready
+
+    private var ready: ResultsBarState {
+        let canRun = workspace.hasAction && workspace.runCount > 0 && workspace.toolsReady && workspace.hasWorkToDo
+            && blockedReason == nil
+        return .ready(scope: blockedReason ?? (nothingToSave ? "Nothing to save" : scope),
+                      run: workspace.runLabel, canRun: canRun)
+    }
+
+    /// Actions that show their result on the picture have no Run button: Save, Copy and Continue make the files.
+    private var live: ResultsBarState {
+        let saved = workspace.alreadySavedCount
+        let applies = saved == 0 ? scope : "\(scope), \(saved == workspace.runCount ? "" : "\(saved) ")already saved"
+        guard blockedReason == nil, !nothingToSave else {
+            return .live(scope: blockedReason ?? "Nothing to save", canSave: workspace.canSaveResults)
+        }
+        let size: ResultsBarState.Size
+        switch workspace.liveSize {
+        case .unknown: size = .none
+        case .calculating: size = .calculating
+        case .exact(let summary): size = .exact(outcome(of: summary))
+        }
+        return .live(scope: applies, size: size, canSave: workspace.canSaveResults)
+    }
 
     private var blockedReason: String? {
         if workspace.activeKind == .image, workspace.action == .removeBackground,
@@ -37,104 +74,70 @@ struct RunBar: View {
         return workspace.runBlockedReason
     }
 
-    private var canRun: Bool {
-        workspace.hasAction && workspace.runCount > 0 && !workspace.isRunning && workspace.toolsReady
-            && workspace.hasWorkToDo && blockedReason == nil
+    /// The last run made nothing: every file was skipped or failed.
+    private var nothingToSave: Bool {
+        guard let summary = workspace.runSummary else { return false }
+        return summary.done == 0 && workspace.lastRunIsCurrent
     }
 
-    private var readyBar: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                SaveDestinationMenu()
-                if workspace.hasResults { SavedSummary() }
-                Spacer(minLength: 8)
-                reasonText
-                runButton
+    /// Which files the action applies to.
+    private var scope: String {
+        switch workspace.activeKind {
+        case .image: return appliesTo(workspace.runCount, of: workspace.imageCount)
+        case .video:
+            if workspace.videoAction == .frame { return frameScope }
+            guard workspace.videoAction == .edit else { return appliesTo(workspace.videoCount, of: workspace.videoCount) }
+            let used = Set(workspace.editSession.clips.map(\.sourceID)).count
+            return used > 1 ? "Makes one video from \(used) videos" : appliesTo(used, of: workspace.videoCount)
+        case .pdf:
+            switch workspace.pdfAction {
+            case .organize?:
+                let used = Set(workspace.mergeSession.blocks.flatMap { $0.pages.map(\.source) }).count
+                return used > 1 ? "Makes one PDF from \(used) files" : "Makes a new PDF from this file"
+            case .toImages?:
+                let pages = workspace.pageSelection.totalSelected
+                let used = workspace.pageSelection.files.filter { !$0.selected.isEmpty }.count
+                return "Makes \(count(pages, "image", "images")) from \(workspace.pdfCount == 1 ? "this PDF" : count(used, "PDF", "PDFs"))"
+            default: return appliesTo(workspace.runCount, of: workspace.pdfCount)
             }
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    SaveDestinationMenu()
-                    if workspace.hasResults { SavedSummary() }
-                }
-                HStack(spacing: 8) {
-                    reasonText
-                    Spacer(minLength: 4)
-                    runButton
-                }
-            }
         }
     }
 
-    @ViewBuilder
-    private var reasonText: some View {
-        if let reason = blockedReason {
-            Label(reason, systemImage: "info.circle")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-        }
+    private var frameScope: String {
+        guard workspace.hasAddedFrames else { return "Exports the frame on screen" }
+        let frames = count(workspace.frameCount, "frame", "frames")
+        guard workspace.runCount == 1 else { return "Exports \(frames) from \(workspace.runCount) videos" }
+        let video = workspace.items.first { workspace.addedFrames[$0.id]?.isEmpty == false }
+        return "Exports \(frames) from \(workspace.videoCount == 1 ? "this video" : video?.name ?? "1 video")"
     }
 
-    private var runButton: some View {
-        Button {
-            Task { await workspace.run() }
-        } label: {
-            Text(workspace.runLabel)
-                .frame(minWidth: 120)
-        }
-        .primaryButtonStyle()
-        .controlSize(.large)
-        .keyboardShortcut(.defaultAction)
-        .disabled(!canRun)
-        .help("Run (↩ or ⌘↩)")
+    private func appliesTo(_ used: Int, of total: Int) -> String {
+        if total == 1 { return "Applies to this \(workspace.runNounSingular)" }
+        return "Applies to \(used == total ? "all" : "\(used) of") \(total) \(workspace.runNounPlural)"
     }
 
     // MARK: Running
 
-    private var runningBar: some View {
-        HStack(spacing: 14) {
-            if let batch = workspace.batch {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 6) {
-                        Text(batch.total == 1 ? "\(progressVerb(batch))…"
-                                              : "\(progressVerb(batch)) \(min(batch.done + 1, batch.total)) of \(batch.total)")
-                            .font(.callout.weight(.semibold))
-                            .monospacedDigit()
-                        Text(batch.currentName)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                    ProgressView(value: batch.fraction)
-                        .progressViewStyle(.linear)
-                        .frame(maxWidth: 420)
-                }
-            } else {
-                ProgressView().controlSize(.small)
-                Text("Working…").font(.callout)
-            }
-            Spacer(minLength: 8)
-            Button("Cancel") { workspace.cancel() }
-                .controlSize(.large)
-                .keyboardShortcut(".", modifiers: .command)
-                .help("Stop after the current file (⌘.)")
-        }
+    private var running: ResultsBarState {
+        guard let batch = workspace.batch else { return .running(title: "Starting…", file: "", fraction: 0) }
+        let verb = progressVerb(batch)
+        let title = batch.total == 1 ? "\(verb)…" : "\(verb) \(min(batch.done + 1, batch.total)) of \(batch.total)"
+        return .running(title: title, file: batch.currentName, fraction: batch.fraction)
     }
 
     private func progressVerb(_ batch: BatchProgress) -> String {
-        let verb = batch.verb
-        switch verb.lowercased() {
+        switch batch.verb.lowercased() {
         case "optimize": return "Optimizing"
         case "compress": return "Compressing"
         case "convert": return "Converting"
         case "crop": return "Cropping"
         case "resize": return "Resizing"
-        case "clean": return "Cleaning"
+        case "apply to": return "Rotating"
+        case "remove metadata from": return "Removing metadata"
+        case "remove background from": return "Removing background"
         case "beautify": return "Beautifying"
         case "downscale": return "Downscaling"
-        case "trim": return "Trimming"
-        case "export": return "Exporting"
+        case "export", "export frames from": return "Exporting"
         case "create": return "Creating"
         case "create icons from": return "Creating icons"
         case "update": return "Updating"
@@ -144,153 +147,165 @@ struct RunBar: View {
 
     // MARK: Results
 
-    private var resultsBar: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                ResultSummaryView()
-                Spacer(minLength: 8)
-                SaveDestinationMenu()
-                resultButtons
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    ResultSummaryView()
-                    Spacer(minLength: 4)
-                    SaveDestinationMenu()
-                }
-                HStack(spacing: 8) {
-                    Spacer(minLength: 4)
-                    resultButtons
-                }
-            }
+    /// PDF pages, frames and icons are new files, so their size isn't compared with the original's.
+    private var makesNewFiles: Bool {
+        switch workspace.activeKind {
+        case .image: return workspace.action == .icons
+        case .video: return workspace.videoAction == .frame
+        case .pdf: return workspace.pdfAction == .toImages
         }
     }
 
-    private var resultButtons: some View {
-        HStack(spacing: 8) {
-            Button("Discard") { workspace.discardResults() }
-                .controlSize(.large)
-                .help("Throw the results away and go back, for example to change a setting")
-            if workspace.canContinueWithResults {
-                Button {
-                    workspace.continueWithPendingResults()
-                } label: {
-                    Label("Continue", systemImage: "arrow.uturn.forward")
-                }
-                .controlSize(.large)
-                .help("Replace the files with their results, so you can run another action on them (⇧⌘K)")
-            }
-            Button {
-                workspace.copyResultsToClipboard()
-            } label: {
-                Label("Copy", systemImage: "doc.on.doc")
-            }
-            .controlSize(.large)
-            .help("Copy the results, to paste them into another app (⇧⌘C)")
-            Button {
-                workspace.saveResults()
-            } label: {
-                Text("Save").frame(minWidth: 70)
-            }
-            .primaryButtonStyle()
-            .controlSize(.large)
-            .keyboardShortcut(.defaultAction)
-            .help(workspace.outputFolder == nil ? "Save next to the original files (⌘S)" : "Save to the chosen folder (⌘S)")
+    private var outcome: RunOutcome { outcome(of: workspace.runSummary ?? RunSummary()) }
+
+    private func outcome(of summary: RunSummary) -> RunOutcome {
+        if let joined = summary.joinedResult {
+            return .created("\(joined.title), \(joined.detail)", bytes: summary.outBytes)
         }
+        if workspace.activeKind == .image, workspace.action == .metadata {
+            // The size barely changes. What's gone is what counts.
+            return .created(summary.detailsRemoved > 0 ? "\(count(summary.detailsRemoved, "detail", "details")) removed" : "Metadata removed")
+        }
+        guard makesNewFiles else { return .resized(from: summary.inBytes, to: summary.outBytes) }
+        let made: String
+        switch workspace.activeKind {
+        case .image: made = count(summary.filesMade, "file", "files")
+        case .video: made = count(summary.filesMade, "frame", "frames")
+        case .pdf: made = count(summary.filesMade, "image", "images")
+        }
+        return .created(made, bytes: summary.outBytes)
     }
-}
 
-// MARK: - Results summary
+    /// "3 images", or "From 3 files" when the results are something new.
+    private var source: String {
+        let summary = workspace.runSummary ?? RunSummary()
+        if let joined = summary.joinedResult { return "From \(count(joined.sources, "file", "files"))" }
+        let files = count(summary.done, workspace.runNounSingular, workspace.runNounPlural)
+        return makesNewFiles ? "From \(files)" : files
+    }
 
-/// "12 ready · saves 18.4 MB (62%)", plus a button listing anything skipped or failed.
-struct ResultSummaryView: View {
-    @EnvironmentObject private var workspace: Workspace
-    @State private var showProblems = false
+    private var outdated: ResultsBarState {
+        let joined = workspace.runSummary?.joinedResult != nil
+        let single = workspace.pendingCount == 1
+        var title = "Settings changed"
+        var detail = single ? "The result still uses the old settings" : "The results still use the old settings"
+        var update = updateLabel
+        switch workspace.resultChange {
+        case .addedFiles(let added):
+            title = added == 1 ? "1 new file isn't included yet" : "\(added) new files aren't included yet"
+            detail = added == 1 ? "Update to include it" : "Update to include them"
+            if !joined { update = "Update" }
+        case .removedFiles:
+            title = "Files changed"
+            detail = "The result still has the files you removed"
+        case .pages:
+            title = "Pages changed"
+            detail = "The new PDF still has the old pages"
+        case .clips:
+            title = "Clips changed"
+            detail = "The new video still has the old clips"
+        case .frames:
+            title = workspace.frameCount == 1 ? "Frame changed" : "Frames changed"
+            detail = (workspace.runSummary?.filesMade ?? 1) == 1 ? "The result still has the old frame" : "The results still have the old frames"
+        case .settings: break
+        }
+        return .outdated(title, detail: workspace.updateBlockedReason ?? detail, update: update,
+                         canUpdate: !workspace.updateIsBlocked, canRevert: workspace.canRevert)
+    }
 
-    var body: some View {
-        if let summary = workspace.runSummary {
-            HStack(spacing: 10) {
-                Image(systemName: summary.done > 0 ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                    .foregroundStyle(summary.done > 0 ? Color.green : Color.orange)
-                    .font(.system(size: 16))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(headline(summary))
-                        .font(.callout.weight(.semibold))
-                    if let detail = detail(summary) {
-                        Text(detail)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-                }
-                if !summary.problems.isEmpty {
-                    Button {
-                        showProblems.toggle()
-                    } label: {
-                        Pill(text: problemText(summary),
-                             symbol: summary.failed > 0 ? "xmark" : "minus",
-                             tint: summary.failed > 0 ? .red : .orange)
-                    }
-                    .buttonStyle(.plain)
-                    .pointerCursor()
-                    .help("Show what was skipped or failed")
-                    .popover(isPresented: $showProblems, arrowEdge: .top) {
-                        ProblemList(problems: summary.problems)
-                    }
-                }
-            }
-            .lineLimit(1)
+    private var updateLabel: String {
+        switch workspace.activeKind {
+        case .video where workspace.videoAction == .edit: return "Update Video"
+        case .video where workspace.videoAction == .frame: return workspace.frameCount == 1 ? "Update Frame" : "Update Frames"
+        case .pdf where workspace.pdfAction == .organize: return "Update PDF"
+        case .pdf where workspace.pdfAction == .toImages: return "Update Images"
+        default: return "Update \(workspace.filesOnButton(workspace.updateCount))"
         }
     }
 
-    private func headline(_ summary: RunSummary) -> String {
-        if summary.done == 0 { return "Nothing to save" }
-        return summary.done == 1 ? "1 result ready" : "\(summary.done) results ready"
-    }
+    // MARK: Problems
 
-    private func detail(_ summary: RunSummary) -> String? {
-        guard summary.done > 0 else { return nil }
-        if summary.inBytes == 0 {
-            // Icons are new files, so there is no saving to show.
-            guard summary.notes.count == 1, let note = summary.notes.first, !note.isEmpty else { return nil }
-            return "\(note)\(summary.done > 1 ? " each" : ""), \(formatBytes(summary.outBytes))"
+    /// "1 couldn't be read", "2 already optimized" or, for a mix of reasons, "3 failed".
+    private var problem: ResultsBar.Problem? {
+        guard let files = workspace.runSummary?.problems, !files.isEmpty else { return nil }
+        let failed = files.filter { $0.kind == .failed }
+        let locked = files.filter { $0.kind == .skipped && $0.message == ToolErrorText.lockedPDF }.count
+        let skipped = files.filter { $0.kind == .skipped && $0.message != ToolErrorText.lockedPDF }
+        let overTarget = files.filter { $0.kind == .overTarget }.count
+        var failure: String?
+        if !failed.isEmpty {
+            if failed.allSatisfy({ $0.message == ToolErrorText.lockedPDF }) {
+                failure = failed.count == 1 ? "1 needs a password" : "\(failed.count) need a password"
+            } else {
+                let unreadable = failed.allSatisfy { $0.message.hasPrefix("Can't read") }
+                failure = "\(failed.count) \(unreadable ? "couldn't be read" : "failed")"
+            }
         }
-        if summary.savedBytes > 0 {
-            return "Saves \(formatBytes(summary.savedBytes)) (\(Int((summary.savedFraction * 100).rounded()))% smaller)"
-        }
-        return "\(formatBytes(summary.inBytes)) → \(formatBytes(summary.outBytes))"
-    }
-
-    private func problemText(_ summary: RunSummary) -> String {
         var parts: [String] = []
-        if summary.failed > 0 { parts.append("\(summary.failed) failed") }
-        if summary.skipped > 0 { parts.append("\(summary.skipped) skipped") }
-        return parts.joined(separator: ", ")
-    }
-}
-
-/// After saving: a reminder of what happened, with a way to find the files or keep editing them.
-private struct SavedSummary: View {
-    @EnvironmentObject private var workspace: Workspace
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Label("Saved", systemImage: "checkmark.circle.fill")
-                .foregroundStyle(.green)
-                .font(.callout.weight(.medium))
-            Button("Show in Finder") { workspace.revealResults() }
-            if workspace.canContinueWithResults {
-                Button("Keep editing results") { workspace.continueWithResults() }
-                    .help("Replace the list with the saved results, so you can run another action on them")
-            }
+        if !skipped.isEmpty {
+            // "Already optimized", "Already under the target": nothing is wrong with these.
+            let isSmall = skipped.allSatisfy { $0.message.hasPrefix("Already") || $0.message.hasPrefix("WebP is already") }
+            let isCancelled = skipped.allSatisfy { $0.message == "Cancelled" }
+            parts.append("\(skipped.count) \(isSmall ? alreadySmall : isCancelled ? "cancelled" : "skipped")")
         }
-        .controlSize(.small)
+        if overTarget > 0 { parts.append("\(overTarget) still over the target") }
+        if locked > 0 { parts.append(locked == 1 ? "1 needs a password" : "\(locked) need a password") }
+        let note = parts.isEmpty ? nil : parts.joined(separator: ", ")
+        if let failure { return .init(text: failure, note: note, files: files) }
+        return .init(text: note ?? "", isFailure: false, files: files)
+    }
+
+    private var alreadySmall: String {
+        let optimizes = workspace.action == .optimize || workspace.videoAction == .optimize || workspace.pdfAction == .optimize
+        return optimizes ? "already optimized" : "already small enough"
+    }
+
+    // MARK: Where Save puts them
+
+    private func destination(for state: ResultsBarState) -> SaveDestination {
+        if case .saved = state {
+            let folders = workspace.savedElsewhere
+            guard let folder = folders.first else { return .nextToOriginals }
+            return .folder(folders.count == 1 ? folderName(folder) : "\(folders.count) folders")
+        }
+        guard let folder = workspace.outputFolder ?? workspace.folderForPastedFiles else { return .nextToOriginals }
+        return .folder(folderName(folder))
+    }
+
+    private var places: [ResultsBar.Place] {
+        let current = workspace.outputFolder?.standardizedFileURL
+        let standard = workspace.folderForPastedFiles.map(folderName) ?? "Next to Originals"
+        let recents = workspace.recentOutputFolders
+        return [.init(name: standard, isCurrent: current == nil)] + recents.map { folder in
+            let name = folderName(folder)
+            // Two folders with the same name are told apart by the folder they're in.
+            let isUnique = recents.filter { folderName($0) == name }.count == 1
+            return .init(url: folder,
+                         name: isUnique ? name : "\(name) (in \(folderName(folder.deletingLastPathComponent())))",
+                         isCurrent: folder.standardizedFileURL == current)
+        }
+    }
+
+    private func folderName(_ folder: URL) -> String { FileManager.default.displayName(atPath: folder.path) }
+
+    private func count(_ number: Int, _ singular: String, _ plural: String) -> String {
+        "\(number) \(number == 1 ? singular : plural)"
     }
 }
 
-/// Every file that was skipped or failed, with its reason, and a button that copies them all.
-private struct ProblemList: View {
+// MARK: - Problems
+
+/// Every file that was skipped or failed or is still too large, with the reason, and a button that copies them all.
+struct ProblemList: View {
     let problems: [RunSummary.Problem]
+
+    private func icon(_ kind: RunSummary.Problem.Kind) -> some View {
+        switch kind {
+        case .failed: return Image(systemName: "xmark.octagon.fill").foregroundStyle(Color.red)
+        case .skipped: return Image(systemName: "minus.circle.fill").foregroundStyle(Color.secondary)
+        case .overTarget: return Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.orange)
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -298,8 +313,7 @@ private struct ProblemList: View {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(problems) { problem in
                         HStack(alignment: .top, spacing: 8) {
-                            Image(systemName: problem.failed ? "xmark.octagon.fill" : "minus.circle.fill")
-                                .foregroundStyle(problem.failed ? Color.red : Color.orange)
+                            icon(problem.kind)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(problem.name).font(.callout.weight(.medium))
                                 Text(problem.message)
@@ -315,72 +329,18 @@ private struct ProblemList: View {
             .frame(maxHeight: 260)
             Divider()
             Button {
-                let text = problems.map { "\($0.name): \($0.message)" }.joined(separator: "\n")
+                // The tool's own words go along here, for whoever helps to solve it.
+                let text = problems.map { problem in
+                    "\(problem.name): \(problem.message)" + (problem.details.map { "\n\($0)" } ?? "")
+                }.joined(separator: "\n")
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(text, forType: .string)
             } label: {
-                Label("Copy details", systemImage: "doc.on.doc")
+                Label("Copy Details", systemImage: "doc.on.doc")
             }
             .controlSize(.small)
         }
         .padding(14)
         .frame(width: 360)
-    }
-}
-
-// MARK: - Where results are saved
-
-/// "Save next to originals ▾": next to the originals, a recent folder, or a new one.
-struct SaveDestinationMenu: View {
-    @EnvironmentObject private var workspace: Workspace
-
-    private var title: String {
-        if let folder = workspace.outputFolder {
-            return "Save to \(FileManager.default.displayName(atPath: folder.path))"
-        }
-        return workspace.hasTemporaryOriginals ? "Save next to originals (pasted: Downloads)" : "Save next to originals"
-    }
-
-    var body: some View {
-        Menu {
-            Button {
-                workspace.useOutputFolder(nil)
-            } label: {
-                if workspace.outputFolder == nil {
-                    Label("Next to the originals", systemImage: "checkmark")
-                } else {
-                    Text("Next to the originals")
-                }
-            }
-            if !workspace.recentOutputFolders.isEmpty {
-                Section("Recent folders") {
-                    ForEach(workspace.recentOutputFolders, id: \.self) { folder in
-                        Button {
-                            workspace.useOutputFolder(folder)
-                        } label: {
-                            if folder.standardizedFileURL == workspace.outputFolder?.standardizedFileURL {
-                                Label(FileManager.default.displayName(atPath: folder.path), systemImage: "checkmark")
-                            } else {
-                                Text(FileManager.default.displayName(atPath: folder.path))
-                            }
-                        }
-                        .help(folder.path)
-                    }
-                }
-            }
-            Divider()
-            Button("Choose Folder…") { workspace.chooseOutputFolder() }
-            if !workspace.recentOutputFolders.isEmpty {
-                Button("Clear Recent Folders") { workspace.clearRecentOutputFolders() }
-            }
-        } label: {
-            Label(title, systemImage: "folder")
-                .lineLimit(1)
-                .truncationMode(.middle)
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .disabled(workspace.isRunning)
-        .help(workspace.outputFolder?.path ?? "Where Save puts the results")
     }
 }

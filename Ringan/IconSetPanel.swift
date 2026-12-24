@@ -16,13 +16,12 @@ struct IconSetPanel: View {
                 if let artwork {
                     IconSetView(artwork: artwork, name: item.url.deletingPathExtension().lastPathComponent,
                                 imageCount: workspace.imageCount, settings: $workspace.icons,
-                                resultNote: resultNote(for: item),
-                                locked: workspace.isRunning || workspace.hasPendingResults)
+                                locked: workspace.isRunning)
                 } else if loadedURL == item.url {
                     EmptyStateView(symbol: "eye.slash", title: "No preview for this file",
                                    message: "It couldn't be opened, or it's completely transparent.")
                 } else {
-                    EmptyStateView(symbol: "photo", title: "Opening the picture…", spinner: true)
+                    EmptyStateView(symbol: "photo", title: "Opening the image…", spinner: true)
                 }
             }
             .task(id: item.url) {
@@ -36,12 +35,6 @@ struct IconSetPanel: View {
             EmptyStateView(symbol: "photo", title: "Select an image in the list to make icons from it")
         }
     }
-
-    /// "39 files", while the selected picture's icons wait to be copied or saved.
-    private func resultNote(for item: ImageItem) -> String? {
-        guard workspace.isStaged(item.id), case .done(_, _, _, let note) = item.status else { return nil }
-        return note
-    }
 }
 
 /// The chosen platforms' icons in the middle, drawn by the same code that makes the files, and the settings
@@ -52,8 +45,7 @@ struct IconSetView: View {
     let name: String
     var imageCount = 1
     @Binding var settings: IconSetSettings
-    var resultNote: String? = nil
-    /// True during a run and while results wait, so the settings always match them.
+    /// True during a run.
     var locked = false
 
     var body: some View {
@@ -75,13 +67,7 @@ struct IconSetView: View {
 
     private var notes: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let resultNote {
-                Label("\(resultNote) ready. Copy or save the folder below, or Discard it to change a setting.",
-                      systemImage: "checkmark.circle.fill")
-                    .font(.callout)
-                    .foregroundStyle(.green)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else if !settings.files.isEmpty {
+            if !settings.files.isEmpty {
                 InspectorNote(imageCount > 1
                               ? "Makes a folder of \(settings.files.count) files for each of the \(imageCount) images."
                               : "Makes \(settings.files.count) files in a folder named “\(name)\(ImageAction.icons.suffix)”.")
@@ -94,7 +80,7 @@ struct IconSetView: View {
                               symbol: "exclamationmark.triangle")
             }
             if !artwork.isSquare {
-                InspectorNote("This picture isn't square, so it's fitted inside the icon without cropping.",
+                InspectorNote("This image isn't square, so it's fitted inside the icon without cropping.",
                               symbol: "info.circle")
             }
         }
@@ -126,7 +112,7 @@ struct IconSetOptionsView: View {
             LabeledSlider(title: "Padding", value: padding, range: IconSetSettings.paddingRange,
                           display: "\(Int(settings.resolvedPadding(for: artwork)))%", low: "Tight", high: "Wide")
 
-            Button("Reset to defaults") {
+            Button("Reset to Defaults") {
                 settings.background = nil
                 settings.padding = nil
             }

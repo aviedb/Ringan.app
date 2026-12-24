@@ -133,7 +133,7 @@ final class PDFWatchManager: ObservableObject {
 
             let onlyIfSmaller = rule.onlyIfSmaller && outBytes >= inBytes
             if onlyIfSmaller {
-                log(name, "Already as small as it can get.", success: true)
+                log(name, "Already as small as it gets.", success: true)
                 FloatingPreview.shared.finish(card, .unchanged("Already as small as it gets"))
                 return
             }
@@ -143,8 +143,7 @@ final class PDFWatchManager: ObservableObject {
                                                           handling: rule.originalHandling)
             watchers[rule.id]?.noteWritten(finalURL)
 
-            let saved = inBytes - outBytes
-            if saved > 0 { totalSavedBytes += saved }
+            totalSavedBytes += max(0, inBytes - outBytes)
 
             var message = "\(formatBytes(inBytes)) → \(formatBytes(outBytes))"
             if !note.isEmpty { message += " (\(note))" }

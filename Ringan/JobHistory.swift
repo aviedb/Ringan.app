@@ -1,7 +1,8 @@
 import Foundation
 import Combine
 
-/// One finished run from the main window: which files, which action, and how many bytes went in and came out.
+/// One run from the main window whose results were saved or copied: which files, which action, and how many bytes
+/// went in and came out.
 struct JobRecord: Codable, Identifiable, Equatable {
     var id = UUID()
     var date = Date()
@@ -28,8 +29,9 @@ struct JobRecord: Codable, Identifiable, Equatable {
     var outcome: String {
         if let made { return fileCount > 1 ? "\(made) each, \(formatBytes(outBytes))" : "\(made), \(formatBytes(outBytes))" }
         let base = "\(formatBytes(inBytes)) → \(formatBytes(outBytes))"
-        guard inBytes > 0 else { return base }
-        let change = Int((abs(1 - Double(outBytes) / Double(inBytes)) * 100).rounded())
+        guard inBytes > 0 else { return formatBytes(outBytes) }
+        let change = percentChange(from: inBytes, to: outBytes)
+        if change == 0 { return "\(base) (same size)" }
         if outBytes < inBytes { return "\(base) (\(change)% smaller)" }
         if outBytes > inBytes { return "\(base) (\(change)% larger)" }
         return "\(base) (same size)"
@@ -41,14 +43,37 @@ struct JobRecord: Codable, Identifiable, Equatable {
     }
 }
 
-/// The runs finished in the main window, newest first, plus running totals. Saved between launches.
+// MARK: - Which actions save space
+
+// These keep what's in the file and only make it smaller. A crop, a trimmed video or a single frame is smaller too, but
+// because part of it is gone, so those don't count as saved space.
+
+nonisolated extension ImageAction {
+    var savesSpace: Bool { [.optimize, .compress, .resize, .convert].contains(self) }
+}
+
+nonisolated extension VideoAction {
+    /// Converting to audio only drops the picture, so that doesn't count.
+    func savesSpace(convertingTo format: VideoFormat) -> Bool {
+        self == .convert ? format.group != .audio : [.optimize, .compress, .downscale].contains(self)
+    }
+}
+
+nonisolated extension PDFAction {
+    var savesSpace: Bool { [.optimize, .compress].contains(self) }
+}
+
+// MARK: - The history
+
+/// The runs from the main window whose results were kept, newest first, plus running totals. Saved between launches.
 @MainActor
 final class JobHistory: ObservableObject {
     @Published private(set) var jobs: [JobRecord] = []
-    /// Bytes saved by every run so far. Runs whose results came out larger add nothing.
+    /// Bytes saved by every result that was saved or copied (see `savesSpace`). Each file counts once.
     @Published private(set) var totalSavedBytes: Int64 = 0
+    /// How many files became smaller that way.
     @Published private(set) var totalFiles: Int = 0
-    /// When off, finished runs aren't recorded and the empty window shows no history. What's stored stays until cleared.
+    /// When off, runs aren't recorded and the empty window shows no history. What's stored stays until cleared.
     @Published var isEnabled: Bool {
         didSet { UserDefaults.standard.set(isEnabled, forKey: Self.enabledKey) }
     }
@@ -63,6 +88,8 @@ final class JobHistory: ObservableObject {
         var jobs: [JobRecord]
         var totalSavedBytes: Int64
         var totalFiles: Int
+        /// Version 1.2 and older added up every run. nil for those.
+        var countsOnlySavedSpace: Bool?
     }
 
     init() {
@@ -72,6 +99,7 @@ final class JobHistory: ObservableObject {
             jobs = stored.jobs
             totalSavedBytes = stored.totalSavedBytes
             totalFiles = stored.totalFiles
+            if stored.countsOnlySavedSpace == nil { removeOtherActionsFromTotals() }
         }
     }
 
@@ -87,10 +115,36 @@ final class JobHistory: ObservableObject {
         guard isEnabled else { return }
         jobs.insert(job, at: 0)
         if jobs.count > Self.limit { jobs.removeLast(jobs.count - Self.limit) }
-        // New files (icons) have no original to compare with, so they don't belong in "saved across 12 files".
-        if job.made == nil {
-            totalSavedBytes += max(0, job.inBytes - job.outBytes)
-            totalFiles += job.fileCount
+        save()
+    }
+
+    /// More of a run's results were kept, or they were made again after a setting changed: its record shows the
+    /// new outcome.
+    func replace(_ id: UUID, with job: JobRecord) {
+        guard isEnabled, let index = jobs.firstIndex(where: { $0.id == id }) else { return }
+        var updated = job
+        updated.id = id
+        jobs[index] = updated
+        save()
+    }
+
+    /// `files` are the ones that weren't counted before.
+    func addSavedSpace(_ bytes: Int64, files: Int) {
+        guard isEnabled, bytes > 0 else { return }
+        totalSavedBytes += bytes
+        totalFiles += files
+        save()
+    }
+
+    /// Version 1.2 and older also counted crops, frames and other new files as saved space. The runs still in the list
+    /// can be taken out again; older ones aren't known any more.
+    private func removeOtherActionsFromTotals() {
+        let saving = Set(ImageAction.allCases.filter(\.savesSpace).map(\.title)
+                         + VideoAction.allCases.filter { $0.savesSpace(convertingTo: .mp4H264) }.map(\.title)
+                         + PDFAction.allCases.filter(\.savesSpace).map(\.title))
+        for job in jobs where job.made == nil && !(saving.contains(job.actionTitle) && job.outBytes < job.inBytes) {
+            totalSavedBytes = max(0, totalSavedBytes - max(0, job.inBytes - job.outBytes))
+            totalFiles = max(0, totalFiles - job.fileCount)
         }
         save()
     }
@@ -103,7 +157,8 @@ final class JobHistory: ObservableObject {
     }
 
     private func save() {
-        let stored = Stored(jobs: jobs, totalSavedBytes: totalSavedBytes, totalFiles: totalFiles)
+        let stored = Stored(jobs: jobs, totalSavedBytes: totalSavedBytes, totalFiles: totalFiles,
+                            countsOnlySavedSpace: true)
         if let data = try? JSONEncoder().encode(stored) {
             UserDefaults.standard.set(data, forKey: Self.key)
         }

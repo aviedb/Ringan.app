@@ -8,18 +8,12 @@ import AppKit
 struct BeautifyPanel: View {
     @EnvironmentObject private var workspace: Workspace
 
-    /// The finished picture of the selected image, while its result waits to be copied or saved.
-    private var resultURL: URL? {
-        guard let item = workspace.selectedItem, item.kind == .image,
-              workspace.isStaged(item.id),
-              case .done(let output, _, _, _) = item.status else { return nil }
-        return output
-    }
-
     var body: some View {
         if let item = workspace.selectedItem, item.kind == .image {
             ActionLayout {
-                preview(for: item)
+                // Before and after a run: the same code draws the picture here and in the file.
+                BeautifyPreview(url: item.url, settings: workspace.beautify)
+                    .id(item.id)
             } inspector: {
                 controls(for: item)
             }
@@ -28,37 +22,19 @@ struct BeautifyPanel: View {
         }
     }
 
-    // MARK: Preview
-
-    private func preview(for item: ImageItem) -> some View {
-        let result = resultURL
-        return BeautifyPreview(url: result ?? item.url,
-                               settings: result == nil ? workspace.beautify : nil)
-            .id("\(result == nil ? "original" : "result")-\(item.id.uuidString)")
-    }
-
     // MARK: Controls
 
     private func controls(for item: ImageItem) -> some View {
-        let locked = workspace.isRunning || workspace.hasPendingResults
-
-        return VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 20) {
             ImageActionHeader(action: .beautify)
 
             BeautifyOptionsView(settings: $workspace.beautify)
-                .disabled(locked)
+                .disabled(workspace.isRunning)
 
             InspectorSection(title: "Result") {
-                if resultURL != nil {
-                    Label("Applied. Copy or save the result below, or Discard it to start over.",
-                          systemImage: "checkmark.circle.fill")
-                        .font(.callout)
-                        .foregroundStyle(.green)
-                } else {
-                    Text(summary(for: item))
-                        .font(.callout)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                Text(summary(for: item))
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             InspectorNote(note)
@@ -72,7 +48,7 @@ struct BeautifyPanel: View {
     }
 
     private var note: String {
-        let base = "Sizes follow each picture, so every screenshot gets the same look. Results are PNG, so the corners stay see-through."
+        let base = "Sizes follow each image, so every screenshot gets the same look. Results are PNG, so the corners stay see-through."
         if workspace.imageCount > 1 {
             return "Beautify applies these settings to all \(workspace.imageCount) images. The preview shows the selected one. " + base
         }
@@ -104,7 +80,7 @@ struct BeautifyOptionsView: View {
             LabeledSlider(title: "Margin", value: $settings.margin, range: BeautifySettings.marginRange,
                           display: "\(Int(settings.margin))%", low: "Tight", high: "Wide")
 
-            Button("Reset to defaults") {
+            Button("Reset to Defaults") {
                 withAnimation(.smooth(duration: 0.2)) { settings = BeautifySettings() }
             }
             .disabled(settings == BeautifySettings())
@@ -153,11 +129,11 @@ struct BackgroundSwatchFill: View {
 
 // MARK: - The preview picture
 
-/// Draws a small copy of the picture with `settings` (or the finished file as it is, when `settings` is nil),
-/// on a checkerboard so see-through parts show. Press and hold the picture to see the original.
+/// Draws a small copy of the picture with `settings`, on a checkerboard so see-through parts show. Press and hold the
+/// picture to see the original.
 private struct BeautifyPreview: View {
     let url: URL
-    let settings: BeautifySettings?
+    let settings: BeautifySettings
 
     @State private var source: CGImage?
     @State private var rendered: CGImage?
@@ -166,17 +142,17 @@ private struct BeautifyPreview: View {
 
     private struct RenderKey: Equatable {
         let source: ObjectIdentifier?
-        let settings: BeautifySettings?
+        let settings: BeautifySettings
     }
 
     var body: some View {
         VStack(spacing: 8) {
             GeometryReader { geometry in
                 ZStack {
-                    if let shown = comparing ? source : (rendered ?? (settings == nil ? source : nil)) {
+                    if let shown = comparing ? source : rendered {
                         picture(shown, in: geometry.size)
                     } else if failed {
-                        Text("A preview isn't available for this file, but Beautify will still work.")
+                        Text("No preview for this file, but it can still be beautified.")
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                             .padding()
@@ -189,7 +165,7 @@ private struct BeautifyPreview: View {
                 .onLongPressGesture(minimumDuration: .infinity, pressing: { comparing = $0 }, perform: {})
             }
 
-            if settings != nil, source != nil {
+            if source != nil {
                 Text(comparing ? "Showing the original" : "Press and hold the picture to compare with the original")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -209,7 +185,7 @@ private struct BeautifyPreview: View {
         }
         // Redraws whenever a setting changes. A newer change cancels an older redraw that hasn't finished.
         .task(id: RenderKey(source: source.map(ObjectIdentifier.init), settings: settings)) {
-            guard let source, let settings else { rendered = nil; return }
+            guard let source else { rendered = nil; return }
             let box = await Task.detached(priority: .userInitiated) {
                 SendableBox(value: BeautifyRenderer.render(source, settings: settings))
             }.value
