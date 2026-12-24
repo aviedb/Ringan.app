@@ -3,6 +3,34 @@
     <channel>
         <title>Ringan</title>
         <item>
+            <title>1.3.0</title>
+            <pubDate>Fri, 25 Dec 2026 07:01:01 +0800</pubDate>
+            <sparkle:version>6</sparkle:version>
+            <sparkle:shortVersionString>1.3.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[Create icons, live results and a clearer way to save
+
+New
+- Create icons: turn one picture into a favicon set, iPhone, iPad and Mac app icons, and Android icons
+- Crop, Rotate & flip, Beautify screenshot and Create icons show the result right away, with no Run button and, for most files, the exact size before you save
+- Export frame collects moments from several videos and saves them together
+- Remove metadata lists what is stored in a photo before removing it
+
+Better
+- A clearer bar for finished files: Copy, Save, Continue and Discard in one place
+- Change a setting after a run, then Update the results or Revert the change
+- Merged PDFs and joined videos get their own row in the list
+- Ringan asks before closing when results are not saved yet
+
+Fixed
+- Crop no longer highlights a ratio that is not applied, and each photo keeps its own ratio
+- Apply to All Images keeps the chosen ratio on both portrait and landscape photos
+- Long error messages can be read in full
+
+]]></description>
+            <enclosure url="https://github.com/aviedb/Ringan.app/releases/download/v1.3.0/Ringan-1.3.0.zip" length="9960409" type="application/octet-stream" sparkle:edSignature="iGSyYDo4xo4NLOyQK4iS+glzgaWgX8gAVxeHvIxF3OCoDCuefPgm4GNJOdndnWVp+50juGX8pwCdmc6XvmptCw=="/>
+        </item>
+        <item>
             <title>1.2.0</title>
             <pubDate>Mon, 14 Dec 2026 08:55:44 +0000</pubDate>
             <sparkle:version>5</sparkle:version>
@@ -28,22 +56,6 @@
 
 ]]></description>
             <enclosure url="https://github.com/aviedb/Ringan.app/releases/download/v1.1.0/Ringan-1.1.0.zip" length="9035444" type="application/octet-stream" sparkle:edSignature="QyMgNFb+A12mWt8bcceUOet44r6tz1CZxqkfREvlx82qPTHGm4PJNXndhsHWOzXbsu0+Zh37SmGEkOsi2tYyDg=="/>
-        </item>
-        <item>
-            <title>1.0.0</title>
-            <pubDate>Sun, 06 Dec 2026 06:57:34 +0000</pubDate>
-            <sparkle:version>3</sparkle:version>
-            <sparkle:shortVersionString>1.0.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[First release of Ringan.
-
-- Drop in images, videos or PDFs, pick an action, then copy or save the result. Everything runs on your Mac
-- Watched folders shrink new files as they land, with a floating card showing the result: 48.2 MB → 6.1 MB, 87% smaller
-- A setup window shows which free tools each kind of file needs and how to install them
-- Updates arrive inside the app and wait until nothing is running
-
-]]></description>
-            <enclosure url="https://github.com/aviedb/Ringan.app/releases/download/v1.0.0/Ringan-1.0.0.zip" length="9033679" type="application/octet-stream" sparkle:edSignature="p+wQraBZ9TB9DmEXQV0fhRJhc/3FE7rpdhzP4VZrvR8NJNxurEZOg9BbB3/Fio+P++AMlsJ2gnKelWlby0ZJBw=="/>
         </item>
         <item>
             <title>1.0.0-beta.2</title>
