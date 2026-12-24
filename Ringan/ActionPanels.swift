@@ -44,6 +44,7 @@ struct ImageMainPanel: View {
         case .metadata: MetadataPanel()
         case .removeBackground: RemoveBackgroundPanel()
         case .beautify: BeautifyPanel()
+        case .icons: IconSetPanel()
         }
     }
 }
@@ -114,9 +115,9 @@ struct CompressPanel: View {
                 Toggle("Remove metadata (saves a few KB)", isOn: $workspace.compress.stripMetadata)
 
                 InspectorDetails {
-                    Text("It tries high quality first. If the file is still too big, it shrinks the dimensions only as much as needed, then raises the quality back up.")
-                    Text("PNG is lossless, so it reduces colors first, then dimensions. Files already under the target are left alone.")
-                    Text("KB means 1,000 bytes, so the result also fits sites that count 1,024.")
+                    Text("Quality goes down first. The dimensions shrink only if that isn't enough, and only as much as needed.")
+                    Text("PNGs get fewer colors first, then smaller dimensions. Images already under the size are left alone.")
+                    Text("1 KB is 1,000 bytes, so the result also fits where 1 KB means 1,024.")
                 }
             }
         }
@@ -127,11 +128,6 @@ struct CompressPanel: View {
 
 struct ConvertPanel: View {
     @EnvironmentObject private var workspace: Workspace
-    private let columns = [GridItem(.adaptive(minimum: 58), spacing: 6)]
-
-    private var lossy: Bool {
-        ImageFiles.lossyOutputs.contains(workspace.convert.resolvedExtension)
-    }
 
     var body: some View {
         ActionLayout {
@@ -139,36 +135,7 @@ struct ConvertPanel: View {
         } inspector: {
             VStack(alignment: .leading, spacing: 20) {
                 ImageActionHeader(action: .convert)
-
-                InspectorSection(title: "Format") {
-                    LazyVGrid(columns: columns, spacing: 6) {
-                        ForEach(workspace.convertChoices, id: \.self) { ext in
-                            ChipButton(label: ext.uppercased(),
-                                       selected: !workspace.convert.useOther && workspace.convert.target == ext) {
-                                workspace.convert.target = ext
-                                workspace.convert.useOther = false
-                            }
-                        }
-                        ChipButton(label: "Other…", selected: workspace.convert.useOther) {
-                            workspace.convert.useOther = true
-                        }
-                    }
-                    if workspace.convert.useOther {
-                        TextField("Extension, e.g. jp2", text: $workspace.convert.otherExtension)
-                            .textFieldStyle(.roundedBorder)
-                        InspectorNote("Any image format your ImageMagick can write. Documents (PDF, PS, HTML…) aren't allowed.")
-                    }
-                }
-
-                if lossy {
-                    LabeledSlider(title: "Quality", value: $workspace.convert.quality, range: 30...100,
-                                  display: "\(Int(workspace.convert.quality))", low: "Smaller file", high: "Best quality")
-                }
-
-                if ImageFiles.noAlphaOutputs.contains(workspace.convert.resolvedExtension) {
-                    InspectorNote("This format has no transparency, so transparent areas are filled with white.",
-                                  symbol: "info.circle")
-                }
+                FormatMenu(settings: $workspace.convert, choices: workspace.convertChoices)
             }
         }
     }
@@ -220,39 +187,13 @@ struct ResizePanel: View {
                     }
                 }
 
-                if let size = workspace.selectedItem?.pixelSize, let result = resultSize(for: size) {
-                    InspectorNote("Selected image: \(Int(size.width)) × \(Int(size.height)) → about \(Int(result.width)) × \(Int(result.height)) px",
+                if let size = workspace.selectedItem?.pixelSize, let result = workspace.resize.resultSize(for: size) {
+                    InspectorNote("Selected image: \("\(Int(size.width)) × \(Int(size.height))".unbroken) → \("\(Int(result.width)) × \(Int(result.height)) px".unbroken)",
                                   symbol: "arrow.up.left.and.arrow.down.right")
                 }
                 InspectorNote("HEIC files are saved as JPG.")
             }
         }
-    }
-
-    /// The size the selected image will come out at, for the note under the settings.
-    private func resultSize(for size: CGSize) -> CGSize? {
-        let s = workspace.resize
-        if s.mode == .percent {
-            let factor = max(1, s.percent) / 100
-            return CGSize(width: (size.width * factor).rounded(), height: (size.height * factor).rounded())
-        }
-        let w = max(0, s.width)
-        let h = max(0, s.height)
-        guard w > 0 || h > 0 else { return nil }
-        var target: CGSize
-        if w > 0 && h > 0 && !s.keepAspect {
-            target = CGSize(width: w, height: h)
-        } else {
-            let scale: Double
-            if w > 0 && h > 0 { scale = min(w / size.width, h / size.height) }
-            else if w > 0 { scale = w / size.width }
-            else { scale = h / size.height }
-            target = CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
-        }
-        if s.shrinkOnly && (s.keepAspect || w == 0 || h == 0) && (target.width > size.width || target.height > size.height) {
-            target = size
-        }
-        return target
     }
 
     private func labeledField(_ label: String, value: Binding<Double>) -> some View {
@@ -269,31 +210,83 @@ struct ResizePanel: View {
 // MARK: - Remove metadata
 
 struct MetadataPanel: View {
+    @EnvironmentObject private var workspace: Workspace
+
     var body: some View {
         ActionLayout {
-            ImageCanvas()
+            ImageCanvas(compares: false)
         } inspector: {
             VStack(alignment: .leading, spacing: 20) {
                 ImageActionHeader(action: .metadata)
-                InspectorSection(title: "What's removed") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Label("Camera, lens and settings", systemImage: "camera")
-                        Label("GPS location", systemImage: "location")
-                        Label("Dates, comments and other embedded data", systemImage: "text.alignleft")
+                if let item = workspace.selectedItem, item.kind == .image, let metadata = item.metadata {
+                    let isDone = resultURL(of: item) != nil
+                    MetadataList(metadata: metadata, left: isDone ? item.metadataLeft : nil, isDone: isDone)
+                    if metadata.hasWideProfile {
+                        InspectorNote(isDone ? "The color profile is gone too, so check that the colors still look right."
+                                             : "The color profile is removed too, so colors can shift slightly.",
+                                      symbol: "exclamationmark.triangle")
                     }
-                    .font(.callout)
                 }
-                InspectorSection(title: "Good to know") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        InspectorNote("The photo is turned upright first, so it doesn't end up sideways.",
-                                      symbol: "checkmark.circle")
-                        InspectorNote("The color profile is removed too, so colors on wide-gamut photos can shift slightly.",
-                                      symbol: "exclamationmark.triangle")
-                        InspectorNote("JPEGs are re-encoded, which is a small quality loss. HEIC files are saved as JPG.",
-                                      symbol: "exclamationmark.triangle")
-                    }
+                InspectorDetails(title: "Good to know") {
+                    Text("The photo is turned upright first, so it doesn't end up sideways.")
+                    Text("JPEGs lose a little quality, because they're saved again. HEIC files are saved as JPG.")
                 }
             }
+        }
+    }
+}
+
+/// What is inside the photo. After a run it's the same list, under a heading that says it's gone.
+private struct MetadataList: View {
+    let metadata: PhotoMetadata
+    /// What was found when the new file was read again.
+    let left: PhotoMetadata?
+    let isDone: Bool
+
+    var body: some View {
+        if metadata.count == 0 {
+            InspectorSection(title: isDone ? "Removed from this photo" : "Found in this photo") {
+                Text(metadata.isEmpty ? "No metadata. This photo is left alone."
+                                      : "Nothing that Ringan can list. The photo is still cleaned, in case there is more.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } else {
+            InspectorSection(title: isDone ? "Removed from this photo" : "Found in this photo",
+                             trailing: metadata.count == 1 ? "1 detail" : "\(metadata.count) details") {
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 7) {
+                    ForEach(metadata.facts) { row($0.label, $0.value) }
+                    if metadata.other > 0 {
+                        row(metadata.facts.isEmpty ? "Technical" : "Other",
+                            "\(metadata.other) \(metadata.facts.isEmpty ? "" : "technical ")\(metadata.other == 1 ? "detail" : "details")")
+                    }
+                }
+                .font(.callout)
+                if let left { check(left).padding(.top, 2) }
+            }
+        }
+    }
+
+    private func row(_ label: String, _ value: String) -> some View {
+        GridRow {
+            Text(label).foregroundStyle(.secondary)
+            Text(value)
+                .monospacedDigit()
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func check(_ left: PhotoMetadata) -> some View {
+        if left.count == 0 {
+            InspectorNote("Checked: none of this is in the new file.", symbol: "checkmark.circle")
+        } else {
+            let names = left.facts.map(\.label) + (left.other > 0 ? ["\(left.other) technical"] : [])
+            InspectorNote("Still in the new file: \(names.joined(separator: ", ")).", symbol: "exclamationmark.triangle")
         }
     }
 }
@@ -309,12 +302,6 @@ struct OptimizeOptionsView: View {
                 set: { settings.customFactor = Int($0) })
     }
 
-    private var summary: String {
-        let factor = settings.factor
-        return "JPEG quality is capped at \(OptimizeCurves.jpegMaxQuality(factor)) (files already below it are only optimized losslessly). "
-            + "PNG colors are reduced with quality 0–\(OptimizeCurves.pngQualityMax(factor)). Dimensions never change."
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             InspectorSection(title: "Strength") {
@@ -323,7 +310,7 @@ struct OptimizeOptionsView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(maxWidth: 340)
+                .frame(maxWidth: 340, alignment: .leading)
 
                 if settings.level == .custom {
                     HStack {
@@ -337,7 +324,7 @@ struct OptimizeOptionsView: View {
                     .frame(maxWidth: 340)
                     InspectorNote("5 keeps the most quality, 100 makes the smallest files. Balanced is 30 and Aggressive is 64.")
                 }
-                InspectorNote(summary)
+                InspectorNote(settings.summary)
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -361,14 +348,14 @@ struct OptimizePanel: View {
 
                 if ExternalTool.jpegoptim == nil || ExternalTool.pngquant == nil {
                     CalloutBanner(symbol: "exclamationmark.triangle.fill",
-                                  title: "Install the optimizers once",
-                                  message: "Smart optimize uses the free tools jpegoptim and pngquant. Run this in Terminal:",
+                                  title: "Install jpegoptim and pngquant once",
+                                  message: "Smart optimize uses these free tools. Run this in Terminal:",
                                   command: "brew install jpegoptim pngquant")
                 }
 
                 InspectorDetails(title: "Good to know") {
-                    Text("Uses the open-source tools jpegoptim and pngquant. WebP is left alone because it's already efficient.")
-                    Text("Compare with Compress to size, which hits an exact KB target and may shrink the dimensions to do it.")
+                    Text("WebP files are left alone, because they're already small.")
+                    Text("To get under an exact size, use Compress to size. It may shrink the dimensions too.")
                 }
             }
         }

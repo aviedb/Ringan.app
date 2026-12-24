@@ -19,7 +19,7 @@ final class AppState: ObservableObject {
         guard let url = MagickLocator.locate() else {
             runner = nil
             versionLine = ""
-            problem = "ImageMagick (magick) wasn't found."
+            problem = "ImageMagick wasn't found."
             return
         }
         let candidate = MagickRunner(executable: url)
@@ -31,13 +31,13 @@ final class AppState: ObservableObject {
         } catch {
             runner = nil
             versionLine = ""
-            problem = "Found magick at \(url.path), but it didn't run: \(error.localizedDescription)"
+            problem = "Found magick at \(url.path), but couldn't start it: \(error.localizedDescription)"
         }
     }
 
     func chooseExecutable() {
         let panel = NSOpenPanel()
-        panel.message = "Select the magick executable (usually /opt/homebrew/bin/magick)"
+        panel.message = "Choose the magick file, usually /opt/homebrew/bin/magick"
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.treatsFilePackagesAsDirectories = true
@@ -91,7 +91,8 @@ final class AppContext {
         return manager
     }()
 
-    private var mainWindow: NSWindow?
+    private(set) var mainWindow: NSWindow?
+    private let mainWindowGuard = MainWindowGuard()
     private var settingsWindow: NSWindow?
     private var settingsTabs: SettingsTabController?
     private var helpWindow: NSWindow?
@@ -202,16 +203,18 @@ final class AppContext {
 
     // MARK: Windows
 
-    /// Windows are free-form: no size is imposed by the SwiftUI content (`sizingOptions = []`),
-    /// only a small minimum, so they can be tiled into any corner by a window manager.
+    /// Windows are free-form: the SwiftUI content imposes no size, only a small minimum, so they can be tiled
+    /// into any corner by a window manager. The minimum is set on the content, because the hosting controller
+    /// resets a `contentMinSize` set on the window to zero.
     private func makeWindow<Content: View>(title: String,
                                            size: NSSize,
                                            minSize: NSSize,
                                            autosaveName: String,
                                            unifiedToolbar: Bool = false,
                                            content: Content) -> NSWindow {
-        let hosting = NSHostingController(rootView: content)
-        hosting.sizingOptions = []
+        let hosting = NSHostingController(rootView: content.frame(minWidth: minSize.width, maxWidth: .infinity,
+                                                                  minHeight: minSize.height, maxHeight: .infinity))
+        hosting.sizingOptions = [.minSize]
         if unifiedToolbar {
             // Lets the SwiftUI `.toolbar` fill the window's toolbar, and the sidebar run up under the title bar.
             hosting.sceneBridgingOptions = [.toolbars]
@@ -229,7 +232,6 @@ final class AppContext {
         // it was last on. This makes it open on the desktop you are on now, and not be restored to an old one.
         window.collectionBehavior.insert(.moveToActiveSpace)
         window.isRestorable = false
-        window.contentMinSize = minSize
         window.setContentSize(size)
         if !window.setFrameUsingName(autosaveName) {
             window.center()
@@ -272,6 +274,8 @@ final class AppContext {
                                     autosaveName: "RinganMainWindow",
                                     unifiedToolbar: true,
                                     content: root)
+            // Asks first when results aren't saved yet.
+            mainWindow?.delegate = mainWindowGuard
             // Closing the window (⌘W or the red button) forgets every image and video, so the next time starts clean.
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification,
                                                    object: mainWindow,
@@ -351,7 +355,7 @@ final class AppContext {
                 .environmentObject(appState)
             helpWindow = makeWindow(title: "Ringan Help",
                                     size: NSSize(width: 900, height: 640),
-                                    minSize: NSSize(width: 620, height: 420),
+                                    minSize: NSSize(width: 720, height: 420),
                                     autosaveName: "RinganHelpWindow",
                                     unifiedToolbar: true,
                                     content: root)
@@ -504,6 +508,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
+    /// Quitting deletes results that aren't saved yet, so ask first.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let context = AppContext.shared
+        guard context.workspace.hasUnsavedResults else { return .terminateNow }
+        context.showMainWindow()
+        Task { sender.reply(toApplicationShouldTerminate: await context.workspace.settleUnsavedResults()) }
+        return .terminateLater
+    }
+
     /// Leave nothing behind in the temporary folder.
     func applicationWillTerminate(_ notification: Notification) {
         AppContext.shared.workspace.cleanUpOnQuit()
@@ -528,9 +541,20 @@ final class ServicesProvider: NSObject {
         let files = urls(from: pasteboard)
         guard !files.isEmpty else { return }
         let context = AppContext.shared
-        context.workspace.add(files)
-        if let action { context.workspace.choose(action) }
+        let workspace = context.workspace
         context.showMainWindow()
+        guard let action, action != workspace.action, workspace.hasPendingResults else {
+            workspace.add(files)
+            if let action, !workspace.isRunning { workspace.choose(action) }
+            return
+        }
+        // Results of another action are waiting, and they can't stay while the action changes.
+        Task {
+            guard await workspace.settleUnsavedResults(keepingFiles: true), !workspace.isRunning else { return }
+            workspace.discardResults()
+            workspace.add(files)
+            workspace.choose(action)
+        }
     }
 
     @objc func openService(_ pasteboard: NSPasteboard, userData: String,

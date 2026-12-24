@@ -189,10 +189,10 @@ nonisolated enum BeautifyRenderer {
     /// Renders the file at `url` and returns a PNG (the only common format that keeps the see-through corners).
     static func beautifiedPNG(from url: URL, settings: BeautifySettings) throws -> Data {
         guard let image = loadFullImage(url: url) else {
-            throw MagickError(message: "This picture couldn't be opened.")
+            throw MagickError(message: "Can't read this image. It may be damaged.")
         }
         guard let result = render(image, settings: settings), let png = pngData(result) else {
-            throw MagickError(message: "The beautified picture couldn't be made.")
+            throw MagickError(message: "Couldn't make the beautified image.")
         }
         return png
     }

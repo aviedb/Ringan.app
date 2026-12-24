@@ -26,6 +26,12 @@ nonisolated struct OptimizeSettings: Codable {
         case .custom: return min(100, max(5, customFactor))
         }
     }
+
+    /// What this strength does, for the settings.
+    var summary: String {
+        "JPEG quality goes down to \(OptimizeCurves.jpegMaxQuality(factor)), and JPEGs already below that keep theirs. "
+            + "PNGs get fewer colors. The size in pixels never changes."
+    }
 }
 
 // MARK: - Compression curves
@@ -140,12 +146,12 @@ nonisolated extension ImageProcessor {
             throw ItemSkip(message: "WebP is already efficient, so it's left alone.")
 
         default:
-            throw ItemSkip(message: "This format isn't optimized.")
+            throw ItemSkip(message: "This format can't be optimized.")
         }
 
         let outBytes = fileSize(workFile)
-        if sameFormat && outBytes >= job.byteSize {
-            throw ItemSkip(message: "Already as small as it can get (\(formatBytes(job.byteSize))).")
+        if sameFormat && !isWorthwhile(outBytes, insteadOf: job.byteSize) {
+            throw ItemSkip(message: "Already optimized \("(\(formatBytes(job.byteSize)))".unbroken).")
         }
 
         let stem = OutputNaming.sanitize(job.url.deletingPathExtension().lastPathComponent)
@@ -209,7 +215,7 @@ nonisolated extension ImageProcessor {
 
         let result = try await MagickRunner(executable: tool).execute(arguments)
         guard result.status == 0 else {
-            throw MagickError(message: result.stderr.isEmpty ? "jpegoptim failed (status \(result.status))." : result.stderr)
+            throw MagickError(tool: "jpegoptim", output: result.stderr, status: result.status)
         }
         return "JPEG quality capped at \(maxQuality)"
     }
@@ -235,12 +241,12 @@ nonisolated extension ImageProcessor {
         let result = try await MagickRunner(executable: tool).execute(arguments)
         switch result.status {
         case 0:
-            return "PNG quantized (quality 0–\(qualityMax))"
+            return "PNG colors reduced"
         case 98, 99:
             // 98: the result wasn't smaller. 99: it couldn't reach the minimum quality.
-            throw ItemSkip(message: "Already as small as it can get (\(formatBytes(fileSize(input)))).")
+            throw ItemSkip(message: "Already optimized \("(\(formatBytes(fileSize(input))))".unbroken).")
         default:
-            throw MagickError(message: result.stderr.isEmpty ? "pngquant failed (status \(result.status))." : result.stderr)
+            throw MagickError(tool: "pngquant", output: result.stderr, status: result.status)
         }
     }
 }

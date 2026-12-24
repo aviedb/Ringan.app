@@ -186,7 +186,7 @@ final class VideoWatchManager: ObservableObject {
             let shrinkingActions: [VideoAction] = [.optimize, .compress]
             let onlyIfSmaller = rule.onlyIfSmaller && sameFormat && shrinkingActions.contains(action)
             if onlyIfSmaller && outBytes >= inBytes {
-                log(name, "Already as small as it can get.", success: true)
+                log(name, "Already as small as it gets.", success: true)
                 FloatingPreview.shared.finish(card, .unchanged("Already as small as it gets"))
                 return
             }
@@ -196,8 +196,7 @@ final class VideoWatchManager: ObservableObject {
                                                          handling: rule.originalHandling)
             watchers[rule.id]?.noteWritten(finalURL)
 
-            let saved = inBytes - outBytes
-            if saved > 0 { totalSavedBytes += saved }
+            if action.savesSpace(convertingTo: rule.convert.format) { totalSavedBytes += max(0, inBytes - outBytes) }
 
             var message = "\(formatBytes(inBytes)) → \(formatBytes(outBytes))"
             if !note.isEmpty { message += " (\(note))" }

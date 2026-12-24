@@ -12,8 +12,8 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		000000000000000000000120 /* Ringan.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Ringan.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0000000000000000000000C1 /* Version.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Version.xcconfig; path = Config/Version.xcconfig; sourceTree = "<group>"; };
+		000000000000000000000120 /* Ringan.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Ringan.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B28E37C43094A579009254F8 /* Ringan-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Ringan-Info.plist"; sourceTree = "<group>"; };
 		B2CAFFC3308E4496009214B8 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		B2CAFFDB308E4888009214B8 /* .gitignore */ = {isa = PBXFileReference; lastKnownFileType = text; path = .gitignore; sourceTree = "<group>"; };

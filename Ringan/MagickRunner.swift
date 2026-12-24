@@ -1,7 +1,10 @@
 import Foundation
 
 nonisolated struct MagickError: LocalizedError {
+    /// A short sentence in plain words. This is what the window shows.
     let message: String
+    /// What the tool itself printed, when `message` is a plain version of it. Only for Copy details.
+    var details: String? = nil
     var errorDescription: String? { message }
 }
 
@@ -16,10 +19,34 @@ private nonisolated final class DataBox: @unchecked Sendable {
     var data = Data()
 }
 
+/// Lets a cancelled task end the tool it started, also when the two happen at the same moment.
+private nonisolated final class StoppableProcess: @unchecked Sendable {
+    private let lock = NSLock()
+    private var process: Process?
+    private var isStopped = false
+
+    func start(_ process: Process) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        if isStopped { throw CancellationError() }
+        try process.run()
+        self.process = process
+    }
+
+    func stop() {
+        lock.lock()
+        defer { lock.unlock() }
+        isStopped = true
+        if let process, process.isRunning { process.terminate() }
+    }
+}
+
 /// Runs a command-line tool (magick, jpegoptim, pngquant) with an argument ARRAY, never a shell string,
 /// so filenames with spaces, quotes or leading dashes can't be misinterpreted.
 nonisolated struct MagickRunner {
     let executable: URL
+    /// For work nobody is waiting for: runs at low priority, and stops as soon as its task is cancelled.
+    var inBackground = false
 
     /// Tools call helper programs through PATH. A double-clicked Mac app has a minimal PATH,
     /// so we add the Homebrew directories.
@@ -38,10 +65,23 @@ nonisolated struct MagickRunner {
     func execute(_ arguments: [String]) async throws -> ProcessResult {
         let exe = executable
         let env = MagickRunner.processEnvironment()
+        guard inBackground else { return try await launch(exe, arguments, env, StoppableProcess()) }
 
+        let process = StoppableProcess()
+        return try await withTaskCancellationHandler {
+            try await launch(exe, arguments, env, process)
+        } onCancel: {
+            process.stop()
+        }
+    }
+
+    private func launch(_ exe: URL, _ arguments: [String], _ env: [String: String],
+                        _ stoppable: StoppableProcess) async throws -> ProcessResult {
+        let inBackground = inBackground
         return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<ProcessResult, Error>) in
-            DispatchQueue.global(qos: .userInitiated).async {
+            DispatchQueue.global(qos: inBackground ? .utility : .userInitiated).async {
                 let process = Process()
+                if inBackground { process.qualityOfService = .utility }
                 process.executableURL = exe
                 process.arguments = arguments
                 process.environment = env
@@ -53,10 +93,13 @@ nonisolated struct MagickRunner {
                 process.standardError = errPipe
 
                 do {
-                    try process.run()
+                    try stoppable.start(process)
+                } catch is CancellationError {
+                    continuation.resume(throwing: CancellationError())
+                    return
                 } catch {
                     continuation.resume(throwing: MagickError(
-                        message: "Could not launch \(exe.lastPathComponent): \(error.localizedDescription)"))
+                        message: "Couldn't start \(exe.lastPathComponent): \(error.localizedDescription)"))
                     return
                 }
 
@@ -87,15 +130,14 @@ nonisolated struct MagickRunner {
         }
     }
 
-    /// Returns stdout. Throws `MagickError` (with the tool's stderr) on a non-zero exit.
+    /// Returns stdout. Throws `MagickError` (in plain words, with the tool's stderr as its details) when the tool failed.
     @discardableResult
     func run(_ arguments: [String]) async throws -> String {
         let result = try await execute(arguments)
-        guard result.status == 0 else {
-            let message = result.stderr.isEmpty
-                ? "\(executable.lastPathComponent) exited with status \(result.status)."
-                : result.stderr
-            throw MagickError(message: message)
+        let tool = executable.lastPathComponent
+        // qpdf ends with 3 when it wrote the file but had small faults in the original to repair on the way.
+        guard result.status == 0 || (tool == "qpdf" && result.status == 3) else {
+            throw MagickError(tool: tool, output: result.stderr, status: result.status)
         }
         return result.stdout
     }

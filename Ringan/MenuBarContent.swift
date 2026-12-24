@@ -4,7 +4,7 @@ import AppKit
 // MARK: - The menu bar icon
 
 /// The Ringan icon in the menu bar. Clicking it shows a small panel with folder-watching status and recent
-/// activity. Dropping files on it works too: images are optimized in place right away, anything else (or
+/// activity. Dropping files on it works too: images are optimized right away into copies next to them, anything else (or
 /// anything dropped while holding ⌥) opens in the main window.
 @MainActor
 final class StatusItemController: NSObject, NSWindowDelegate, NSDraggingDestination {
@@ -31,7 +31,7 @@ final class StatusItemController: NSObject, NSWindowDelegate, NSDraggingDestinat
             button.image = NSImage(systemSymbolName: "photo.on.rectangle.angled", accessibilityDescription: "Ringan")
             button.target = self
             button.action = #selector(togglePopover(_:))
-            button.toolTip = "Ringan. Drop images here to optimize them, or hold ⌥ to open them in Ringan."
+            button.toolTip = "Ringan. Drop images here to get smaller copies next to them, or hold ⌥ to open them in Ringan."
             // The status bar window passes drags on to its delegate.
             button.window?.registerForDraggedTypes([.fileURL])
             button.window?.delegate = self
@@ -162,7 +162,7 @@ struct MenuBarContent: View {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "arrow.down.doc")
                     .foregroundStyle(Color.accentColor)
-                Text("Drop images on the menu bar icon to optimize them in place. Hold ⌥ to open them in Ringan instead.")
+                Text("Drop images on the menu bar icon to get smaller copies next to them. Hold ⌥ to open them in Ringan instead.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

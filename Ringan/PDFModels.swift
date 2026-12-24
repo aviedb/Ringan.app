@@ -33,7 +33,7 @@ nonisolated enum PDFAction: String, CaseIterable, Identifiable {
         case .optimize:
             return "Make PDFs smaller without changing their pages."
         case .compress:
-            return "Get each PDF under a size you choose, like 2 MB."
+            return "Get each PDF under a size you choose, like 2\u{00A0}MB."
         case .toImages:
             return "Save the pages you pick as PNG, JPG, WebP and more."
         case .organize:
@@ -136,6 +136,7 @@ struct PageSelectionFile: Identifiable {
     let id = UUID()
     let url: URL
     let pageCount: Int
+    let needsPassword: Bool
     var selected: Set<Int>
     var isExpanded: Bool
     /// The page clicked last, so Shift-click can select a whole range.
@@ -156,12 +157,18 @@ final class PageSelectionSession: ObservableObject {
         for url in urls where !existing.contains(url) {
             let count = MergeSession.pageCount(of: url)
             // A single file opens straight away, so its pages are right there.
-            result.append(PageSelectionFile(url: url, pageCount: count, selected: Set(0..<count),
+            result.append(PageSelectionFile(url: url, pageCount: count, needsPassword: PDFLock.isLocked(url),
+                                            selected: Set(0..<count),
                                             isExpanded: urls.count == 1))
         }
         result.sort { (urls.firstIndex(of: $0.url) ?? 0) < (urls.firstIndex(of: $1.url) ?? 0) }
         guard result.map({ $0.url }) != files.map({ $0.url }) else { return }
         files = result
+    }
+
+    /// Puts back an earlier choice of pages (Revert).
+    func restore(_ saved: [PageSelectionFile]) {
+        files = saved
     }
 
     var totalPages: Int { files.reduce(0) { $0 + $1.pageCount } }
@@ -251,7 +258,16 @@ struct MergeBlock: Identifiable {
     let url: URL
     var colorIndex: Int
     var pages: [MergePage]
+    /// How many pages the file itself has.
+    let pageCount: Int
+    /// It can't be merged until it's replaced by a copy without a password.
+    let needsPassword: Bool
     var isExpanded = false
+
+    /// Every page of the file once, in its own order.
+    var isWhole: Bool {
+        pages.map(\.pageIndex) == Array(0..<pageCount) && pages.allSatisfy { $0.source == url }
+    }
 }
 
 /// Holds the file and page order for the Organize action, and what is happening during a drag.
@@ -259,6 +275,8 @@ struct MergeBlock: Identifiable {
 final class MergeSession: ObservableObject {
     @Published var blocks: [MergeBlock] = []
     @Published private(set) var drag: Drag?
+    /// Earlier arrangements, the last one at the end, for Undo.
+    @Published private var history: [[MergeBlock]] = []
 
     /// Distinct outline colors so each input file is easy to tell apart.
     static let palette: [Color] = [.blue, .green, .orange, .pink, .purple, .teal, .indigo, .red]
@@ -285,25 +303,52 @@ final class MergeSession: ObservableObject {
         let colorsChanged = result.map { $0.colorIndex } != blocks.map { $0.colorIndex }
         guard urlsChanged || colorsChanged else { return }
         blocks = result
+        history = []          // an earlier arrangement would bring back files that are gone, or lose new ones
     }
 
     /// Back to the files in the order they were added, with every page in its own file.
     func reset(with urls: [URL]) {
         finishDrag()
+        let earlier = history + [blocks]
         withAnimation(.snappy(duration: 0.2)) {
             blocks = []
             sync(with: urls)
         }
+        history = earlier
+    }
+
+    /// Every file is there once, whole and in the order of `urls`.
+    func isUntouched(_ urls: [URL]) -> Bool { blocks.map(\.url) == urls && blocks.allSatisfy(\.isWhole) }
+
+    // MARK: Undo
+
+    var canUndo: Bool { !history.isEmpty && drag == nil }
+
+    /// Takes back the last move, copy or removal. Which files are open stays as it is.
+    func undo() {
+        guard canUndo, var earlier = history.popLast() else { return }
+        let open = Set(blocks.filter(\.isExpanded).map(\.url))
+        for index in earlier.indices { earlier[index].isExpanded = open.contains(earlier[index].url) }
+        withAnimation(.snappy(duration: 0.2)) { blocks = earlier }
+    }
+
+    /// Called right before every change to the files or pages.
+    private func remember() {
+        history.append(blocks)
+        if history.count > 100 { history.removeFirst() }
     }
 
     private func makeBlock(url: URL, colorIndex: Int) -> MergeBlock {
         let count = MergeSession.pageCount(of: url)
         let pages = (0..<count).map { MergePage(source: url, pageIndex: $0) }
-        return MergeBlock(url: url, colorIndex: colorIndex, pages: pages)
+        return MergeBlock(url: url, colorIndex: colorIndex, pages: pages, pageCount: count,
+                          needsPassword: PDFLock.isLocked(url))
     }
 
+    /// 0 for a PDF that can't be read, or not without its password.
     nonisolated static func pageCount(of url: URL) -> Int {
-        PDFDocument(url: url)?.pageCount ?? 0
+        guard let document = PDFDocument(url: url), !document.isLocked else { return 0 }
+        return document.pageCount
     }
 
     func toggleExpanded(_ id: UUID) {
@@ -327,6 +372,7 @@ final class MergeSession: ObservableObject {
         guard let from = blocks.firstIndex(where: { $0.id == id }) else { return }
         let to = from + step
         guard blocks.indices.contains(to) else { return }
+        remember()
         withAnimation(.snappy(duration: 0.2)) { blocks.swapAt(from, to) }
     }
 
@@ -341,6 +387,7 @@ final class MergeSession: ObservableObject {
               let from = blocks[blockIndex].pages.firstIndex(where: { $0.id == id }) else { return }
         let to = from + step
         guard blocks[blockIndex].pages.indices.contains(to) else { return }
+        remember()
         withAnimation(.snappy(duration: 0.2)) { blocks[blockIndex].pages.swapAt(from, to) }
     }
 
@@ -356,6 +403,7 @@ final class MergeSession: ObservableObject {
               let sourcePage = blocks[sourceBlock].pages.firstIndex(where: { $0.id == id }),
               let destination = blocks.firstIndex(where: { $0.id == blockID }),
               destination != sourceBlock else { return }
+        remember()
         withAnimation(.snappy(duration: 0.2)) {
             let page = blocks[sourceBlock].pages.remove(at: sourcePage)
             blocks[destination].pages.append(page)
@@ -375,6 +423,7 @@ final class MergeSession: ObservableObject {
     func removePage(_ id: UUID) {
         guard let blockIndex = blocks.firstIndex(where: { $0.pages.contains { $0.id == id } }),
               let pageIndex = blocks[blockIndex].pages.firstIndex(where: { $0.id == id }) else { return }
+        remember()
         withAnimation(.snappy(duration: 0.2)) {
             _ = blocks[blockIndex].pages.remove(at: pageIndex)
         }
@@ -394,6 +443,7 @@ final class MergeSession: ObservableObject {
             .map { $0.copyNumber ?? 0 }
             .max() ?? 0
 
+        remember()
         let copy = MergePage(source: page.source, pageIndex: page.pageIndex, copyNumber: highest + 1)
         withAnimation(.snappy(duration: 0.2)) {
             blocks[blockIndex].pages.insert(copy, at: pageIndex + 1)
@@ -448,6 +498,7 @@ final class MergeSession: ObservableObject {
     func commitDrag() -> Bool {
         defer { finishDrag() }
         guard let drag, let landing = drag.landing else { return false }
+        remember()
         withAnimation(.snappy(duration: 0.22)) { apply(drag.item, at: landing) }
         return true
     }

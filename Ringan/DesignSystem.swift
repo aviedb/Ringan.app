@@ -62,6 +62,9 @@ struct CanvasBackground: View {
 /// Every action uses this one layout: the file in the middle (the canvas) and the action's settings on the
 /// right (the inspector). In a narrow window the settings move under the canvas and the two scroll together.
 struct ActionLayout<Canvas: View, Inspector: View>: View {
+    /// For a canvas with controls under the picture, such as Edit: in a lower window it scrolls,
+    /// so the controls never push the picture out.
+    var canvasMinHeight: CGFloat = 0
     @ViewBuilder var canvas: Canvas
     @ViewBuilder var inspector: Inspector
 
@@ -69,9 +72,18 @@ struct ActionLayout<Canvas: View, Inspector: View>: View {
         GeometryReader { geometry in
             if geometry.size.width >= Metrics.inspectorBreakpoint {
                 HStack(spacing: 0) {
-                    canvas
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(CanvasBackground())
+                    Group {
+                        if canvasMinHeight > 0 {
+                            ScrollView {
+                                canvas.frame(height: max(canvasMinHeight, geometry.size.height))
+                            }
+                            .scrollBounceBehavior(.basedOnSize)
+                        } else {
+                            canvas
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(CanvasBackground())
                     Divider()
                     ScrollView {
                         inspector
@@ -85,7 +97,7 @@ struct ActionLayout<Canvas: View, Inspector: View>: View {
                 ScrollView {
                     VStack(spacing: 0) {
                         canvas
-                            .frame(height: max(240, min(geometry.size.height * 0.55, 440)))
+                            .frame(height: max(240, canvasMinHeight, min(geometry.size.height * 0.55, 440)))
                             .frame(maxWidth: .infinity)
                             .background(CanvasBackground())
                         Divider()
@@ -236,7 +248,8 @@ struct LabeledSlider: View {
 
 // MARK: - Chips
 
-/// A choice among several, such as a format or a ratio. The selected one is tinted.
+/// A choice among several, such as a format or a ratio. The selected one is tinted and outlined.
+/// Its text isn't: accent-colored text on an accent tint is hard to read, above all in dark mode.
 struct ChipButton: View {
     let label: String
     var symbol: String? = nil
@@ -273,14 +286,14 @@ struct ChipStyle: ButtonStyle {
             let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
             configuration.label
                 .font(.system(size: 12, weight: selected ? .semibold : .regular))
-                .foregroundStyle(selected ? Color.accentColor : Color.primary)
+                .foregroundStyle(.primary)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
                 .background(
-                    shape.fill(selected ? Color.accentColor.opacity(0.16)
+                    shape.fill(selected ? Color.accentColor.opacity(0.2)
                                : Color.primary.opacity(configuration.isPressed ? 0.14 : (hovering ? 0.09 : 0.05)))
                 )
-                .overlay(shape.strokeBorder(selected ? Color.accentColor.opacity(0.55) : Color.primary.opacity(0.08)))
+                .overlay(shape.strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.08)))
                 .contentShape(shape)
                 .opacity(isEnabled ? 1 : 0.45)
                 .onHover { hovering = $0 }

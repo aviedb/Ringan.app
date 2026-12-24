@@ -106,8 +106,8 @@ final class WatchManager: ObservableObject {
         let card = FloatingPreview.shared.begin(url: url, name: name)
 
         guard let runner = app.runner else {
-            log(name, "ImageMagick isn't available.", success: false)
-            FloatingPreview.shared.finish(card, .failed("ImageMagick isn't available."))
+            log(name, "ImageMagick wasn't found.", success: false)
+            FloatingPreview.shared.finish(card, .failed("ImageMagick wasn't found."))
             return
         }
 
@@ -126,7 +126,9 @@ final class WatchManager: ObservableObject {
         processorSettings.resize = rule.resize
 
         let processor = ImageProcessor(runner: runner, writableFormats: formats)
-        let job = ImageJob(url: url, byteSize: fileSize(url))
+        // Without its size, Resize can't tell that an image is already small enough, and would write it again.
+        let pixelSize = action == .resize ? await runner.pixelSize(of: url) : nil
+        let job = ImageJob(url: url, byteSize: fileSize(url), pixelSize: pixelSize)
 
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("Ringan-watch", isDirectory: true)
@@ -153,7 +155,7 @@ final class WatchManager: ObservableObject {
             let shrinkingActions: [ImageAction] = [.optimize, .compress, .metadata]
             let onlyIfSmaller = rule.onlyIfSmaller && sameFormat && shrinkingActions.contains(action)
             if onlyIfSmaller && outBytes >= inBytes {
-                log(name, "Already as small as it can get.", success: true)
+                log(name, "Already as small as it gets.", success: true)
                 FloatingPreview.shared.finish(card, .unchanged("Already as small as it gets"))
                 return
             }
@@ -163,8 +165,7 @@ final class WatchManager: ObservableObject {
                                                          handling: rule.originalHandling)
             watchers[rule.id]?.noteWritten(finalURL)
 
-            let saved = inBytes - outBytes
-            if saved > 0 { totalSavedBytes += saved }
+            if action.savesSpace { totalSavedBytes += max(0, inBytes - outBytes) }
 
             var message = "\(formatBytes(inBytes)) → \(formatBytes(outBytes))"
             if !note.isEmpty { message += " (\(note))" }

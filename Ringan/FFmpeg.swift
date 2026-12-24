@@ -74,7 +74,7 @@ nonisolated final class FFmpegRunner: @unchecked Sendable {
                     try task.run()
                 } catch {
                     continuation.resume(throwing: MagickError(
-                        message: "Could not launch ffmpeg: \(error.localizedDescription)"))
+                        message: "Couldn't start ffmpeg: \(error.localizedDescription)"))
                     return
                 }
 
@@ -122,13 +122,6 @@ nonisolated final class FFmpegRunner: @unchecked Sendable {
         guard let microseconds = Double(line.dropFirst("out_time_us=".count)) else { return }
         progress(min(1, max(0, microseconds / 1_000_000 / duration)))
     }
-}
-
-/// Last few lines of ffmpeg's error output, for showing to the user.
-nonisolated func ffmpegErrorSummary(_ stderr: String, status: Int32) -> String {
-    let lines = stderr.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
-    if lines.isEmpty { return "ffmpeg exited with status \(status)." }
-    return lines.suffix(3).joined(separator: "\n")
 }
 
 // MARK: - Which encoders this ffmpeg has

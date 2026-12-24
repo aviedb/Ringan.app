@@ -73,8 +73,25 @@ nonisolated func fileSize(_ url: URL) -> Int64 {
     return (attributes?[.size] as? NSNumber)?.int64Value ?? 0
 }
 
+extension String {
+    /// Kept on one line where text wraps, so "800 × 600" and "30 KB" aren't split.
+    var unbroken: String { replacingOccurrences(of: " ", with: "\u{00A0}") }
+}
+
 nonisolated func formatBytes(_ bytes: Int64) -> String {
     ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+}
+
+/// How much a file grew or shrank, as a whole percent. A shrunken file still has a size, so it's never "100% smaller".
+nonisolated func percentChange(from original: Int64, to bytes: Int64) -> Int {
+    guard original > 0 else { return 0 }
+    let percent = Int((abs(Double(bytes - original)) / Double(original) * 100).rounded())
+    return bytes < original ? min(percent, 99) : percent
+}
+
+/// Whether an optimized file is worth having. Less than half a percent would read "0% smaller".
+nonisolated func isWorthwhile(_ bytes: Int64, insteadOf original: Int64) -> Bool {
+    Double(bytes) < Double(original) * 0.995
 }
 
 /// Quotes a string for DISPLAY / copy-paste into Terminal (the app itself never uses a shell).
@@ -166,9 +183,25 @@ nonisolated enum ImagePreview {
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
 
-    /// The first page of a PDF as a CGImage. ImageIO can't read PDFs, so this uses PDFKit instead.
+    /// The file's size in pixels with its EXIF orientation applied.
+    static func uprightSize(url: URL) -> CGSize? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        // Orientations 5 to 8 are turned a quarter.
+        let turned = (properties[kCGImagePropertyOrientation] as? Int ?? 1) >= 5
+        return turned ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
+    }
+
     static func pdfFirstPage(url: URL, maxPixel: Int) -> CGImage? {
-        guard let document = PDFDocument(url: url), let page = document.page(at: 0) else { return nil }
+        pdfPage(url: url, index: 0, maxPixel: maxPixel)
+    }
+
+    /// One page of a PDF as a CGImage, `maxPixel` wide. ImageIO can't read PDFs, so this uses PDFKit instead.
+    /// nil for a locked PDF, because PDFKit draws its pages as blank ones.
+    static func pdfPage(url: URL, index: Int, maxPixel: Int) -> CGImage? {
+        guard let document = PDFDocument(url: url), !document.isLocked, let page = document.page(at: index) else { return nil }
         let bounds = page.bounds(for: .cropBox)
         let scale = maxPixel > 0 && bounds.width > 0 ? CGFloat(maxPixel) / bounds.width : 1
         let size = CGSize(width: max(1, bounds.width * scale), height: max(1, bounds.height * scale))

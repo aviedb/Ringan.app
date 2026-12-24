@@ -386,7 +386,7 @@ struct PreviewCard: View {
         switch item.state {
         case .saved(let inBytes, let outBytes, _):
             guard inBytes > 0 else { return "Saved" }
-            let percent = Int((Double(abs(inBytes - outBytes)) / Double(inBytes) * 100).rounded())
+            let percent = percentChange(from: inBytes, to: outBytes)
             if percent == 0 { return "Same size" }
             return outBytes < inBytes ? "\(percent)% smaller" : "\(percent)% larger"
         case .failed(let message):

@@ -74,8 +74,10 @@ struct HomeView: View {
                     Text("Recent")
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
-                    Text("\(formatBytes(totalSavedBytes)) saved across \(totalFiles) \(totalFiles == 1 ? "file" : "files")")
-                        .monospacedDigit()
+                    if totalFiles > 0 {
+                        Text("\(formatBytes(totalSavedBytes)) saved across \(totalFiles) \(totalFiles == 1 ? "file" : "files")")
+                            .monospacedDigit()
+                    }
                 }
                 .foregroundStyle(.secondary)
                 .padding(.bottom, 6)

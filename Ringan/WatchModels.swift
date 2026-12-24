@@ -9,25 +9,7 @@ nonisolated enum WatchTask: String, CaseIterable, Identifiable, Codable {
 
     var id: String { rawValue }
 
-    var title: String {
-        switch self {
-        case .optimize: return "Smart optimize"
-        case .compress: return "Compress to an exact target size"
-        case .convert: return "Convert to another format"
-        case .resize: return "Shrink to a maximum size"
-        case .metadata: return "Remove metadata"
-        }
-    }
-
-    var shortTitle: String {
-        switch self {
-        case .optimize: return "Smart optimize"
-        case .compress: return "Compress to size"
-        case .convert: return "Convert"
-        case .resize: return "Resize"
-        case .metadata: return "Remove metadata"
-        }
-    }
+    var title: String { action.title }
 
     var action: ImageAction {
         switch self {

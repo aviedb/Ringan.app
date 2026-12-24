@@ -8,18 +8,77 @@ nonisolated struct ProcessorSettings {
     var compress = CompressSettings()
     var convert = ConvertSettings()
     var resize = ResizeSettings()
-    var rotate = RotateSettings()
     var beautify = BeautifySettings()
     var removeBackground = BackgroundRemovalSettings()
+    var icons = IconSetSettings()
 }
 
 nonisolated struct ImageJob {
     let url: URL
     let byteSize: Int64
-    /// Pixel size after auto-orient. Only needed for Crop.
+    /// Pixel size after auto-orient. Crop needs it, and Resize uses it to leave small images alone.
     var pixelSize: CGSize? = nil
     /// Crop rectangle in oriented image pixels. Only needed for Crop.
     var cropRect: CGRect? = nil
+    /// Only needed for Rotate & flip.
+    var rotate = RotateSettings()
+}
+
+// MARK: - Settings that can't work
+
+/// Said in the bar before a run, so it doesn't start and then fail on every file.
+nonisolated enum InputProblem {
+    static let noTarget = "Enter a target size above 0."
+    static let noSize = "Enter a width or a height."
+}
+
+nonisolated extension ConvertSettings {
+    /// Why this format can't be used, or nil when it can.
+    func problem(writableFormats: Set<String>) -> String? {
+        let ext = resolvedExtension
+        if ext.isEmpty { return "Type an image format, such as psd." }
+        guard ext.count <= 8, ext.allSatisfy({ $0.isLetter || $0.isNumber }) else {
+            return "This isn't a valid format. Type a short one, such as psd."
+        }
+        if ImageFiles.blockedOutputs.contains(ext) { return "Only image formats work here, not \(ext.uppercased())." }
+        if !writableFormats.isEmpty && !writableFormats.contains(ext.uppercased()) {
+            return "Your ImageMagick can't write .\(ext) files."
+        }
+        return nil
+    }
+}
+
+nonisolated extension ResizeSettings {
+    /// The size an image will come out at, or nil when no size was entered.
+    func resultSize(for size: CGSize) -> CGSize? {
+        if mode == .percent {
+            let factor = max(1, percent) / 100
+            return CGSize(width: (size.width * factor).rounded(), height: (size.height * factor).rounded())
+        }
+        let w = max(0, width.rounded(.down))
+        let h = max(0, height.rounded(.down))
+        guard w > 0 || h > 0 else { return nil }
+        if w > 0 && h > 0 && !keepAspect { return CGSize(width: w, height: h) }
+
+        let scale: Double
+        if w > 0 && h > 0 { scale = min(w / size.width, h / size.height) }
+        else if w > 0 { scale = w / size.width }
+        else { scale = h / size.height }
+        if shrinkOnly && scale > 1 { return size }
+        return CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
+    }
+}
+
+nonisolated extension MagickRunner {
+    /// Size after auto-orient, exactly as magick will see it when cropping and resizing.
+    func pixelSize(of url: URL) async -> CGSize? {
+        let output = try? await InputResolver.withPaths([url]) { paths in
+            try await run([firstFrame(paths[0]), "-auto-orient", "-format", "%w %h", "info:"])
+        }
+        let numbers = (output ?? "").split(whereSeparator: { $0 == " " || $0 == "\n" }).compactMap { Double($0) }
+        guard numbers.count >= 2, numbers[0] > 0, numbers[1] > 0 else { return nil }
+        return CGSize(width: numbers[0], height: numbers[1])
+    }
 }
 
 // MARK: - The engine
@@ -50,22 +109,13 @@ nonisolated struct ImageProcessor {
         let heicNote = isHEIC ? "saved as JPG" : ""
 
         switch action {
-        case .compress, .optimize, .removeBackground, .beautify:
-            throw MagickError(message: "Compress, Smart optimize, Remove background and Beautify don't use a single magick command.")
+        case .compress, .optimize, .removeBackground, .beautify, .icons:
+            throw MagickError(message: "Compress, Smart optimize, Remove background, Beautify and Create icons don't use a single magick command.")
 
         case .convert:
             let s = settings.convert
             let ext = s.resolvedExtension
-            guard !ext.isEmpty else { throw MagickError(message: "Choose a format to convert to.") }
-            guard ext.count <= 8, ext.allSatisfy({ $0.isLetter || $0.isNumber }) else {
-                throw MagickError(message: "“\(ext)” isn't a valid file extension.")
-            }
-            guard !ImageFiles.blockedOutputs.contains(ext) else {
-                throw MagickError(message: "This app only converts to image formats.")
-            }
-            if !writableFormats.isEmpty && !writableFormats.contains(ext.uppercased()) {
-                throw MagickError(message: "Your ImageMagick can't write .\(ext) files.")
-            }
+            if let problem = s.problem(writableFormats: writableFormats) { throw MagickError(message: problem) }
             let lossy = ImageFiles.lossyOutputs.contains(ext)
             let flatten = ImageFiles.noAlphaOutputs.contains(ext)
             let sameFormat = ImageFiles.normalizedExtension(ext) == ImageFiles.normalizedExtension(inExt)
@@ -79,7 +129,7 @@ nonisolated struct ImageProcessor {
 
         case .crop:
             guard let size = job.pixelSize else {
-                throw ItemSkip(message: "Image size isn't known yet. Try again in a moment.")
+                throw MagickError(message: "Can't read this image's size. It may be damaged.")
             }
             guard let r = job.cropRect else {
                 throw ItemSkip(message: "No crop set for this image.")
@@ -101,13 +151,16 @@ nonisolated struct ImageProcessor {
 
         case .resize:
             let s = settings.resize
+            if let size = job.pixelSize, s.resultSize(for: size) == size {
+                throw ItemSkip(message: "Already small enough \("(\(Int(size.width)) × \(Int(size.height)))".unbroken).")
+            }
             let geometry: String
             if s.mode == .percent {
                 geometry = "\(max(1, Int(s.percent)))%"
             } else {
                 let w = max(0, Int(s.width))
                 let h = max(0, Int(s.height))
-                if w == 0 && h == 0 { throw MagickError(message: "Enter a width or a height.") }
+                if w == 0 && h == 0 { throw MagickError(message: InputProblem.noSize) }
                 var g = (w > 0 && h > 0) ? "\(w)x\(h)" : (w > 0 ? "\(w)" : "x\(h)")
                 if w > 0 && h > 0 && !s.keepAspect {
                     g += "!"
@@ -121,7 +174,7 @@ nonisolated struct ImageProcessor {
             }
 
         case .rotate:
-            let edit = settings.rotate
+            let edit = job.rotate
             guard !edit.isUnchanged else { throw ItemSkip(message: "Nothing to rotate or flip.") }
             return Plan(ext: sameExt, suffix: action.suffix, note: heicNote) { input, output in
                 [input, "-auto-orient"] + edit.arguments + [output]
@@ -159,6 +212,10 @@ nonisolated struct ImageProcessor {
         if action == .beautify {
             return try await beautify(job: job, settings: settings.beautify,
                                       outputDirectory: outputDirectory, reserved: &reserved)
+        }
+        if action == .icons {
+            return try await createIcons(job: job, settings: settings.icons,
+                                         outputDirectory: outputDirectory, reserved: &reserved)
         }
 
         let plan = try Self.makePlan(action: action, settings: settings, job: job, writableFormats: writableFormats)
@@ -204,7 +261,7 @@ nonisolated struct ImageProcessor {
                           outputDirectory: URL?,
                           reserved: inout Set<String>) async throws -> ItemStatus {
         let url = job.url
-        let png = try await Task.detached(priority: .userInitiated) {
+        let png = try await Task.detached(priority: runner.inBackground ? .utility : .userInitiated) {
             try BeautifyRenderer.beautifiedPNG(from: url, settings: settings)
         }.value
 
@@ -217,12 +274,26 @@ nonisolated struct ImageProcessor {
         return .done(output: output, inBytes: job.byteSize, outBytes: Int64(png.count), note: note)
     }
 
+    /// Create icons. The result is a folder, and its `inBytes` is 0 because it isn't a smaller original.
+    private func createIcons(job: ImageJob,
+                             settings: IconSetSettings,
+                             outputDirectory: URL?,
+                             reserved: inout Set<String>) async throws -> ItemStatus {
+        let name = job.url.deletingPathExtension().lastPathComponent
+        let directory = outputDirectory ?? job.url.deletingLastPathComponent()
+        let folder = OutputNaming.uniqueURL(directory: directory,
+                                            stem: OutputNaming.sanitize(name) + ImageAction.icons.suffix,
+                                            ext: "", reserved: &reserved)
+        let bytes = try await IconSetWriter(magick: runner).write(from: job.url, name: name, settings: settings, to: folder)
+        return .done(output: folder, inBytes: 0, outBytes: bytes, note: "\(settings.files.count) files")
+    }
+
     private func processCompress(job: ImageJob,
                                  settings: CompressSettings,
                                  outputDirectory: URL?,
                                  reserved: inout Set<String>) async throws -> ItemStatus {
         let target = settings.targetBytes
-        guard target > 0 else { throw MagickError(message: "Enter a target size above 0.") }
+        guard target > 0 else { throw MagickError(message: InputProblem.noTarget) }
 
         let inExt = ImageFiles.normalizedExtension(job.url)
         let outExt: String

@@ -90,7 +90,7 @@ struct PDFOptimizePanel: View {
 
                 Toggle("Remove metadata", isOn: $workspace.pdfOptimize.stripMetadata)
 
-                InspectorNote("Text stays sharp, and the pictures inside are re-compressed.")
+                InspectorNote("Text stays sharp, and the pictures inside are compressed again.")
 
                 if let command = missingPDFToolsCommand() {
                     PDFToolsNote(command: command)
@@ -102,7 +102,7 @@ struct PDFOptimizePanel: View {
     private var levelDescription: String {
         switch workspace.pdfOptimize.level {
         case .aggressive: return "The smallest file. Best for reading on a screen."
-        default: return "Keeps text sharp and lowers picture quality a little."
+        default: return "Lowers picture quality a little."
         }
     }
 }
@@ -151,7 +151,7 @@ struct PDFCompressPanel: View {
                 Toggle("Remove metadata", isOn: $workspace.pdfCompress.stripMetadata)
 
                 InspectorDetails {
-                    Text("The best quality that fits is tried first, and picture resolution drops only as far as needed.")
+                    Text("Pictures lose only as much detail as needed to fit.")
                     Text("PDFs already under the size are left alone. 1 MB is 1,000,000 bytes.")
                 }
 
@@ -189,7 +189,9 @@ private struct ToImagesContent: View {
     @EnvironmentObject private var workspace: Workspace
     @ObservedObject var selection: PageSelectionSession
 
-    private let formatColumns = [GridItem(.adaptive(minimum: 58), spacing: 6)]
+    private var folderExample: String {
+        Workspace.pagesFolderName(for: selection.files.first?.url ?? URL(fileURLWithPath: "document.pdf"))
+    }
 
     var body: some View {
         ActionLayout {
@@ -201,9 +203,9 @@ private struct ToImagesContent: View {
         } inspector: {
             VStack(alignment: .leading, spacing: 20) {
                 PDFActionHeader(action: .toImages)
-                formatSection
+                FormatMenu(title: "Image format", settings: $workspace.pdfToImages.format, choices: workspace.convertChoices)
                 resolutionSection
-                InspectorNote("Images are saved next to the original, named like “document_page-001.\(workspace.pdfToImages.resolvedExtension)”. PNG is lossless. The other formats are made with ImageMagick.")
+                InspectorNote("The pages of a PDF are saved together, in a folder such as “\(folderExample)”. A single page is saved on its own.")
                 if let command = missingPDFToolsCommand(needsQpdf: false) {
                     PDFToolsNote(command: command, title: "Install Ghostscript once")
                 }
@@ -213,24 +215,40 @@ private struct ToImagesContent: View {
 
     // MARK: Pages
 
+    private var selectedCount: some View {
+        Text("\(selection.totalSelected) of \(selection.totalPages) pages selected")
+            .font(.headline)
+            .foregroundStyle(selection.totalSelected == 0 ? Color.orange : Color.primary)
+            .fixedSize()
+    }
+
+    private var selectionButtons: some View {
+        HStack(spacing: 6) {
+            Button(selection.allExpanded ? "Hide Pages" : "Show Pages") {
+                selection.setAllExpanded(!selection.allExpanded)
+            }
+            Divider().frame(height: 14)
+            Button("All") { selection.selectAll() }
+            Button("None") { selection.selectNone() }
+            Button("Odd") { selection.selectOdd() }
+            Button("Even") { selection.selectEven() }
+        }
+        .controlSize(.small)
+        .fixedSize()
+    }
+
     private var pagesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                Text("\(selection.totalSelected) of \(selection.totalPages) pages selected")
-                    .font(.headline)
-                    .foregroundStyle(selection.totalSelected == 0 ? Color.orange : Color.primary)
-                Spacer(minLength: 0)
-                HStack(spacing: 6) {
-                    Button(selection.allExpanded ? "Hide Pages" : "Show Pages") {
-                        selection.setAllExpanded(!selection.allExpanded)
-                    }
-                    Divider().frame(height: 14)
-                    Button("All") { selection.selectAll() }
-                    Button("None") { selection.selectNone() }
-                    Button("Odd") { selection.selectOdd() }
-                    Button("Even") { selection.selectEven() }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    selectedCount
+                    Spacer(minLength: 0)
+                    selectionButtons
                 }
-                .controlSize(.small)
+                VStack(alignment: .leading, spacing: 8) {
+                    selectedCount
+                    selectionButtons
+                }
             }
 
             Text("Click a page to turn it on or off, and hold Shift to select a range. Click a file to show its pages.")
@@ -271,33 +289,7 @@ private struct ToImagesContent: View {
         }
     }
 
-    // MARK: Format and resolution
-
-    private var formatSection: some View {
-        InspectorSection(title: "Image format") {
-            LazyVGrid(columns: formatColumns, spacing: 6) {
-                ForEach(workspace.convertChoices, id: \.self) { ext in
-                    ChipButton(label: ext.uppercased(),
-                               selected: !workspace.pdfToImages.format.useOther && workspace.pdfToImages.format.target == ext) {
-                        workspace.pdfToImages.format.target = ext
-                        workspace.pdfToImages.format.useOther = false
-                    }
-                }
-                ChipButton(label: "Other…", selected: workspace.pdfToImages.format.useOther) {
-                    workspace.pdfToImages.format.useOther = true
-                }
-            }
-            if workspace.pdfToImages.format.useOther {
-                TextField("Extension, e.g. jp2", text: $workspace.pdfToImages.format.otherExtension)
-                    .textFieldStyle(.roundedBorder)
-            }
-            if ImageFiles.lossyOutputs.contains(workspace.pdfToImages.resolvedExtension) {
-                LabeledSlider(title: "Quality", value: $workspace.pdfToImages.format.quality, range: 30...100,
-                              display: "\(Int(workspace.pdfToImages.format.quality))")
-                    .padding(.top, 6)
-            }
-        }
-    }
+    // MARK: Resolution
 
     private var resolutionSection: some View {
         InspectorSection(title: "Resolution") {
@@ -329,23 +321,29 @@ private struct SelectionFileCard: View {
                     .font(.caption.weight(.semibold))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text(file.pageCount == 0 ? "Can't read this PDF" : "\(file.selected.count) of \(file.pageCount) pages")
+                Text(detail)
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(file.needsPassword ? Color.orange : Color.secondary)
             }
         }
         .onTapGesture { selection.toggleExpanded(file.id) }
         .contextMenu {
-            Button("Select all pages") { selection.selectAll(in: file.id) }
-            Button("Select no pages") { selection.selectNone(in: file.id) }
-            Button("Select odd pages") { selection.selectOdd(in: file.id) }
-            Button("Select even pages") { selection.selectEven(in: file.id) }
+            Button("Select All Pages") { selection.selectAll(in: file.id) }
+            Button("Select No Pages") { selection.selectNone(in: file.id) }
+            Button("Select Odd Pages") { selection.selectOdd(in: file.id) }
+            Button("Select Even Pages") { selection.selectEven(in: file.id) }
         }
         .pointerCursor()
         .help(file.isExpanded ? "Hide the pages" : "Show the pages")
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(file.url.lastPathComponent), \(file.selected.count) of \(file.pageCount) pages selected")
+        .accessibilityLabel("\(file.url.lastPathComponent), \(detail)\(file.pageCount == 0 ? "" : " selected")")
         .accessibilityAddTraits(.isButton)
+        .accessibilityAction { selection.toggleExpanded(file.id) }
+    }
+
+    private var detail: String {
+        if file.needsPassword { return "Needs a password" }
+        return file.pageCount == 0 ? "Can't read this PDF" : "\(file.selected.count) of \(file.pageCount) pages"
     }
 }
 
@@ -374,13 +372,17 @@ private struct SelectionPageCard: View {
         }
         .opacity(isOn ? 1 : 0.5)
         .animation(.snappy(duration: 0.12), value: isOn)
-        .onTapGesture {
-            selection.toggle(page: page, in: file.id, extendingRange: NSEvent.modifierFlags.contains(.shift))
-        }
+        .onTapGesture(perform: toggle)
         .pointerCursor()
         .help(isOn ? "Page \(page + 1) will be saved. Click to leave it out." : "Page \(page + 1) will be left out. Click to include it.")
-        .accessibilityLabel("Page \(page + 1), \(isOn ? "selected" : "not selected")")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Page \(page + 1) of \(file.url.lastPathComponent), \(isOn ? "selected" : "not selected")")
         .accessibilityAddTraits(.isButton)
+        .accessibilityAction { toggle() }
+    }
+
+    private func toggle() {
+        selection.toggle(page: page, in: file.id, extendingRange: NSEvent.modifierFlags.contains(.shift))
     }
 }
 
@@ -414,14 +416,18 @@ private struct OrganizeContent: View {
 
     var body: some View {
         ActionLayout {
-            ScrollView {
-                WrapLayout(spacing: PDFCardMetrics.spacing) {
-                    ForEach(cells) { cell in
-                        view(for: cell)
+            if let result = workspace.joinedResultOnShow {
+                JoinedResultCanvas(url: result, kind: .pdf)
+            } else {
+                ScrollView {
+                    WrapLayout(spacing: PDFCardMetrics.spacing) {
+                        ForEach(cells) { cell in
+                            view(for: cell)
+                        }
                     }
+                    .padding(24)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(24)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
         } inspector: {
             VStack(alignment: .leading, spacing: 20) {
@@ -430,13 +436,22 @@ private struct OrganizeContent: View {
                 InspectorSection(title: "The new PDF") {
                     Text("\(session.totalPages) \(session.totalPages == 1 ? "page" : "pages") from \(session.blocks.count) \(session.blocks.count == 1 ? "file" : "files")")
                         .font(.title3.weight(.semibold))
-                    HStack(spacing: 8) {
-                        Button(session.allExpanded ? "Hide All Pages" : "Show All Pages") {
-                            session.setAllExpanded(!session.allExpanded)
+                    if workspace.joinedResultOnShow != nil {
+                        InspectorNote("To change its pages, select one of the files it's made from in the list.")
+                    } else {
+                        HStack(spacing: 8) {
+                            Button(session.allExpanded ? "Hide All Pages" : "Show All Pages") {
+                                session.setAllExpanded(!session.allExpanded)
+                            }
+                            Button("Undo") { workspace.undo() }
+                                .disabled(!session.canUndo)
+                                .help("Take back the last change to the pages (⌘Z)")
+                            Button("Start Over") { workspace.resetMergeSession() }
+                                .disabled(workspace.pagesAreUntouched)
+                                .help("Bring back every page, in the order the files were added")
                         }
-                        Button("Reset Order") { workspace.resetMergeSession() }
+                        .disabled(session.drag != nil || workspace.isRunning)
                     }
-                    .disabled(session.drag != nil)
                 }
 
                 InspectorSection(title: "Page size") {
@@ -459,13 +474,15 @@ private struct OrganizeContent: View {
                     }
                 }
 
-                InspectorSection(title: "How to") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        InspectorNote("Drag files and pages into the order you want.", symbol: "hand.draw")
-                        InspectorNote("Click a file to show or hide its pages.", symbol: "rectangle.expand.vertical")
-                        InspectorNote("Hover a page to remove it or add a copy.", symbol: "plus.square.on.square")
-                        InspectorNote("Drop a page on another file to move it there.", symbol: "arrow.turn.down.right")
-                        InspectorNote("Right-click a file or page to move it without dragging.", symbol: "contextualmenu.and.cursorarrow")
+                if workspace.joinedResultOnShow == nil {
+                    InspectorSection(title: "How to") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            InspectorNote("Drag files and pages into the order you want.", symbol: "hand.draw")
+                            InspectorNote("Click a file to show or hide its pages.", symbol: "rectangle.expand.vertical")
+                            InspectorNote("Point at a page to remove it or add a copy.", symbol: "plus.square.on.square")
+                            InspectorNote("Drop a page on another file to move it there.", symbol: "arrow.turn.down.right")
+                            InspectorNote("Right-click a file or page to move it without dragging.", symbol: "contextualmenu.and.cursorarrow")
+                        }
                     }
                 }
 
@@ -612,6 +629,11 @@ private struct OrganizeFileCard: View {
 
     private var color: Color { session.color(for: block.colorIndex) }
 
+    private var details: String {
+        if block.needsPassword { return "Needs a password" }
+        return block.pages.count == 1 ? "1 page" : "\(block.pages.count) pages"
+    }
+
     var body: some View {
         PDFCardChrome(color: color, filled: true, highlighted: isDropTarget) {
             VStack(spacing: 6) {
@@ -622,9 +644,9 @@ private struct OrganizeFileCard: View {
                     .font(.caption.weight(.semibold))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text(block.pages.count == 1 ? "1 page" : "\(block.pages.count) pages")
+                Text(details)
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(block.needsPassword ? Color.orange : Color.secondary)
             }
         }
         .onTapGesture { session.toggleExpanded(block.id) }
@@ -650,8 +672,9 @@ private struct OrganizeFileCard: View {
         .pointerCursor()
         .help(block.isExpanded ? "Hide the pages. Drag to move this file." : "Show the pages. Drag to move this file.")
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(block.url.lastPathComponent), \(block.pages.count) pages")
+        .accessibilityLabel("\(block.url.lastPathComponent), \(details)")
         .accessibilityAddTraits(.isButton)
+        .accessibilityAction { session.toggleExpanded(block.id) }
     }
 }
 
@@ -721,12 +744,13 @@ private struct OrganizePageCard: View {
             Button("Add a Copy of This Page") { session.duplicatePage(page.id) }
             Button("Remove This Page", role: .destructive) { session.removePage(page.id) }
         }
+        .pointerCursor()
+        .help("Drag to move this page")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(page.title) of \(page.source.lastPathComponent)")
         .accessibilityAction(named: "Move earlier") { session.movePage(page.id, by: -1) }
         .accessibilityAction(named: "Move later") { session.movePage(page.id, by: 1) }
         .accessibilityAction(named: "Add a copy") { session.duplicatePage(page.id) }
         .accessibilityAction(named: "Remove") { session.removePage(page.id) }
-        .pointerCursor()
-        .help("Drag to move this page")
-        .accessibilityLabel("\(page.title) of \(page.source.lastPathComponent)")
     }
 }

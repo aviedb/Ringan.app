@@ -17,7 +17,7 @@ nonisolated enum BackgroundRemovalError: LocalizedError {
         case .modelNotInstalled:
             return "The Remove background model isn't installed yet. Download it first."
         case .unreadableImage:
-            return "The image could not be read."
+            return "Can't read this image. It may be damaged."
         case .failed(let message):
             return message
         }
@@ -89,10 +89,10 @@ final class BackgroundRemovalEngine: @unchecked Sendable {
                 throw BackgroundRemovalError.unreadableImage
             }
             guard let refined = MatteRefiner.render(original: original, matte: matte, settings: settings) else {
-                throw BackgroundRemovalError.failed("Could not build the cutout.")
+                throw BackgroundRemovalError.failed("Couldn't make the cutout.")
             }
             guard let png = WBGImage.pngData(from: refined.finalImage) else {
-                throw BackgroundRemovalError.failed("Could not create the PNG file.")
+                throw BackgroundRemovalError.failed("Couldn't write the PNG file.")
             }
             return png
         }.value
@@ -201,7 +201,7 @@ final class BackgroundRemovalEngine: @unchecked Sendable {
                                          canvas: Self.canvas,
                                          validW: newW,
                                          validH: newH) else {
-            throw BackgroundRemovalError.failed("Could not build the alpha matte.")
+            throw BackgroundRemovalError.failed("Couldn't make the cutout.")
         }
 
         scheduleUnload()

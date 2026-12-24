@@ -4,84 +4,73 @@ import AppKit
 // MARK: - Rotate & flip
 
 /// Laid out like Crop: a preview of the selected image, and the controls next to it (or below it, in a narrow
-/// window). The buttons change the preview straight away. Nothing is written until the Apply button at the
-/// bottom of the window is pressed. Then the same changes are made to every image in the list, and the results
-/// wait there to be copied or saved, like every other action.
+/// window). The buttons turn every image or only the selected one, and each image keeps its own turn, so all of them can
+/// be turned and one put right after that. The preview changes straight away, before and after a run. Nothing is written
+/// until the main button at the bottom of the window is pressed.
 struct RotatePanel: View {
     @EnvironmentObject private var workspace: Workspace
-
-    /// The finished picture of the selected image, while its result waits to be copied or saved.
-    private var resultURL: URL? {
-        guard let item = workspace.selectedItem, item.kind == .image,
-              workspace.isStaged(item.id),
-              case .done(let output, _, _, _) = item.status else { return nil }
-        return output
-    }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if let item = workspace.selectedItem, item.kind == .image {
             ActionLayout {
-                editor(for: item)
+                // Always the original with the turn drawn on top, which is what the result looks like.
+                RotatePreview(url: item.url, settings: workspace.rotation(of: item))
+                    .id(item.id)
             } inspector: {
-                controls(for: item)
+                controls(for: workspace.rotation(of: item))
             }
         } else {
             EmptyStateView(symbol: "photo", title: "Select an image in the list to rotate or flip it")
         }
     }
 
-    // MARK: Preview
-
-    private func editor(for item: ImageItem) -> some View {
-        let result = resultURL
-        // A finished result is shown as it is. Its changes are already in the file, so none are added on top.
-        return RotatePreview(url: result ?? item.url,
-                             settings: result == nil ? workspace.rotate : RotateSettings())
-            .id("\(result == nil ? "original" : "result")-\(item.id.uuidString)")
-    }
-
     // MARK: Controls
 
-    private func controls(for item: ImageItem) -> some View {
-        let locked = workspace.isRunning || workspace.hasPendingResults
-
-        return VStack(alignment: .leading, spacing: 20) {
+    private func controls(for rotation: RotateSettings) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
             ImageActionHeader(action: .rotate)
 
-            InspectorSection(title: "Rotate") {
-                HStack(spacing: 6) {
-                    operationButton(.rotateLeft)
-                    operationButton(.rotateRight)
+            Group {
+                if workspace.imageCount > 1 {
+                    InspectorSection(title: "Change") {
+                        Picker("Change", selection: $workspace.rotatesAllImages) {
+                            Text("This image").tag(false)
+                            Text("All \(workspace.imageCount) images").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                    }
                 }
-            }
-            .disabled(locked)
 
-            InspectorSection(title: "Flip") {
-                HStack(spacing: 6) {
-                    operationButton(.flipHorizontal)
-                    operationButton(.flipVertical)
+                InspectorSection(title: "Rotate") {
+                    HStack(spacing: 6) {
+                        operationButton(.rotateLeft)
+                        operationButton(.rotateRight)
+                    }
                 }
-            }
-            .disabled(locked)
 
-            InspectorSection(title: "Result") {
-                if resultURL != nil {
-                    Label("Applied. Copy or save the result below, or Discard it to start over.",
-                          systemImage: "checkmark.circle.fill")
+                InspectorSection(title: "Flip") {
+                    HStack(spacing: 6) {
+                        operationButton(.flipHorizontal)
+                        operationButton(.flipVertical)
+                    }
+                }
+
+                InspectorSection(title: "Result") {
+                    Text(rotation.summary)
                         .font(.callout)
-                        .foregroundStyle(.green)
+                        .foregroundStyle(rotation.isUnchanged ? .secondary : .primary)
                         .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    Text(workspace.rotate.summary)
-                        .font(.callout)
-                        .foregroundStyle(workspace.rotate.isUnchanged ? .secondary : .primary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Button(workspace.rotatesAllImages && workspace.imageCount > 1 ? "Reset All" : "Reset") {
+                        change { $0.reset() }
+                    }
+                    .disabled(workspace.imagesToRotate.allSatisfy { workspace.rotation(of: $0).isUnchanged })
                 }
-                Button("Reset") { change { $0.reset() } }
-                    .disabled(locked || workspace.rotate.isUnchanged)
             }
+            .disabled(workspace.isRunning)
 
-            InspectorNote(note)
+            InspectorNote("The original files aren't changed. HEIC files are saved as JPG.")
         }
     }
 
@@ -97,16 +86,9 @@ struct RotatePanel: View {
         .help(operation.rawValue)
     }
 
-    private var note: String {
-        if workspace.imageCount > 1 {
-            return "Apply changes all \(workspace.imageCount) images the same way. The preview shows the selected one. HEIC files are saved as JPG."
-        }
-        return "Nothing changes until you press Apply. HEIC files are saved as JPG."
-    }
-
     private func change(_ edit: (inout RotateSettings) -> Void) {
-        withAnimation(.smooth(duration: 0.3)) {
-            edit(&workspace.rotate)
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) {
+            workspace.rotate(edit)
         }
     }
 }
@@ -127,7 +109,7 @@ private struct RotatePreview: View {
                 if let image {
                     picture(image, in: geometry.size)
                 } else if failed {
-                    Text("A preview isn't available for this file, but Apply will still work.")
+                    Text("No preview for this file, but it can still be turned.")
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .padding()
